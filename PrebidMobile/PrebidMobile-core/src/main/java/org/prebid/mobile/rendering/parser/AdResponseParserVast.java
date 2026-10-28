@@ -41,6 +41,7 @@ import org.prebid.mobile.rendering.video.vast.Linear;
 import org.prebid.mobile.rendering.video.vast.MediaFile;
 import org.prebid.mobile.rendering.video.vast.VAST;
 import org.prebid.mobile.rendering.video.vast.Verification;
+import org.prebid.mobile.rendering.video.vast.Wrapper;
 import org.xmlpull.v1.XmlPullParser;
 import org.xmlpull.v1.XmlPullParserException;
 
@@ -214,8 +215,7 @@ public class AdResponseParserVast extends AdResponseParserBase {
     }
 
     /**
-     * Returns the {@code <VAST>}-level {@code <Error>} URIs of this response and of every response it wraps.
-     * They report a response without ads.
+     * Returns response-level no-ad Error URIs and the Error URIs of the wrappers actually followed.
      */
     public List<String> getNoAdsErrorUrls() {
         List<String> urls = new ArrayList<>();
@@ -223,6 +223,14 @@ public class AdResponseParserVast extends AdResponseParserBase {
             urls.add(vast.getError().getValue());
         }
         if (wrappedVASTXml != null) {
+            Wrapper wrapper = getVastWrapper();
+            if (wrapper != null) {
+                for (org.prebid.mobile.rendering.video.vast.Error error : wrapper.getErrors()) {
+                    if (Utils.isNotBlank(error.getValue())) {
+                        urls.add(error.getValue());
+                    }
+                }
+            }
             urls.addAll(wrappedVASTXml.getNoAdsErrorUrls());
         }
 
@@ -239,8 +247,15 @@ public class AdResponseParserVast extends AdResponseParserBase {
     }
 
     public String getVastUrl() {
+        Wrapper wrapper = getVastWrapper();
+        return wrapper == null ? null : wrapper.getVastUrl().getValue();
+    }
+
+    // The Wrapper whose VASTAdTagURI is followed, see getFollowedWrapperAdIndex(), or null if there is none.
+    @Nullable
+    private Wrapper getVastWrapper() {
         int wrapperAdIndex = getFollowedWrapperAdIndex();
-        return wrapperAdIndex < 0 ? null : vast.getAds().get(wrapperAdIndex).getWrapper().getVastUrl().getValue();
+        return wrapperAdIndex < 0 ? null : vast.getAds().get(wrapperAdIndex).getWrapper();
     }
 
     // The Wrapper ad whose VASTAdTagURI is followed: the first one that has it, or -1 if there is none.
