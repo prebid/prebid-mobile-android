@@ -28,11 +28,14 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 import org.prebid.mobile.rendering.bidding.events.EventsNotifier;
+import org.prebid.mobile.rendering.models.internal.MacrosModel;
 import org.prebid.mobile.rendering.utils.helpers.ExternalViewerUtils;
+import org.prebid.mobile.rendering.utils.helpers.MacrosResolutionHelper;
 
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Response native ad object for all assets.
@@ -63,6 +66,13 @@ public class PrebidNativeAd {
     private String privacyUrl;
 
 
+    private static String resolveNativePrice(String url, String price, Map<String, MacrosModel> priceMacros) {
+        if (price == null) {
+            return url;
+        }
+        return MacrosResolutionHelper.resolveAuctionMacros(url, priceMacros).replace("{AUCTION_PRICE}", price);
+    }
+
     public static PrebidNativeAd create(String cacheId) {
         String content = CacheManager.get(cacheId);
         if (!TextUtils.isEmpty(content)) {
@@ -78,6 +88,8 @@ public class PrebidNativeAd {
                     nativeObj = adm;
                 }
 
+                String price = details.optString("price", null);
+                Map<String, MacrosModel> priceMacros = price == null ? null : MacrosResolutionHelper.auctionPriceMacros(price);
                 JSONArray asset = nativeObj.getJSONArray("assets");
                 final PrebidNativeAd ad = new PrebidNativeAd();
                 CacheManager.registerCacheExpiryListener(cacheId, new CacheExpireListenerImpl(ad));
@@ -128,9 +140,7 @@ public class PrebidNativeAd {
                     JSONObject link = nativeObj.getJSONObject("link");
                     if (link.has("url")) {
                         String url = link.getString("url");
-                        if (url.contains("{AUCTION_PRICE}") && details.has("price")) {
-                            url = url.replace("{AUCTION_PRICE}", details.getString("price"));
-                        }
+                        url = resolveNativePrice(url, price, priceMacros);
                         ad.setClickUrl(url);
                     }
 
@@ -140,9 +150,7 @@ public class PrebidNativeAd {
                             ad.click_trackers = new ArrayList<>();
                             for (int count = 0; count < clicktrackers.length(); count++) {
                                 String clickTrackerUrl = clicktrackers.getString(count);
-                                if (clickTrackerUrl.contains("{AUCTION_PRICE}") && details.has("price")) {
-                                    clickTrackerUrl = clickTrackerUrl.replace("{AUCTION_PRICE}", details.getString("price"));
-                                }
+                                clickTrackerUrl = resolveNativePrice(clickTrackerUrl, price, priceMacros);
                                 ad.click_trackers.add(clickTrackerUrl);
                             }
                         }
@@ -157,9 +165,7 @@ public class PrebidNativeAd {
                             JSONObject eventtracker = eventtrackers.getJSONObject(count);
                             if (eventtracker.has("url")) {
                                 String impUrl = eventtracker.getString("url");
-                                if (impUrl.contains("{AUCTION_PRICE}") && details.has("price")) {
-                                    impUrl = impUrl.replace("{AUCTION_PRICE}", details.getString("price"));
-                                }
+                                impUrl = resolveNativePrice(impUrl, price, priceMacros);
                                 ad.imp_trackers.add(impUrl);
                             }
                         }

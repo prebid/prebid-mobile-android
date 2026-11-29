@@ -17,8 +17,6 @@
 package org.prebid.mobile.rendering.bidding.data.bid;
 
 
-import android.util.Base64;
-
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
@@ -381,14 +379,7 @@ public class Bid {
     }
 
     private static void substituteMacros(Bid bid) {
-        Map<String, MacrosModel> macrosModelMap = new HashMap<>();
-
-        String priceText = String.valueOf(bid.getPrice());
-        String base64PriceText = Base64.encodeToString(priceText.getBytes(), Base64.NO_WRAP);
-
-        macrosModelMap.put(MacrosModel.MACROS_AUCTION_PRICE, new MacrosModel(priceText));
-        macrosModelMap.put(MacrosModel.MACROS_AUCTION_PRICE_BASE_64, new MacrosModel(base64PriceText));
-
+        Map<String, MacrosModel> macrosModelMap = MacrosResolutionHelper.auctionPriceMacros(String.valueOf(bid.getPrice()));
         bid.adm = MacrosResolutionHelper.resolveAuctionMacros(bid.adm, macrosModelMap);
         bid.nurl = MacrosResolutionHelper.resolveAuctionMacros(bid.nurl, macrosModelMap);
     }
