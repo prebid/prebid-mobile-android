@@ -211,67 +211,89 @@ public class AdResponseParserVast extends AdResponseParserBase {
     }
 
     public String getVastUrl() {
-        if (vast.getAds() != null)
-            for (Ad ad : vast.getAds()) {
-
-                if (ad.getWrapper() != null && ad.getWrapper().getVastUrl() != null) {
-
-                    return ad.getWrapper().getVastUrl().getValue();
-                }
-            }
-        return null;
+        int wrapperAdIndex = getFollowedWrapperAdIndex();
+        return wrapperAdIndex < 0 ? null : vast.getAds().get(wrapperAdIndex).getWrapper().getVastUrl().getValue();
     }
 
-    //Returns the best media file fit for the device
+    // The Wrapper ad whose VASTAdTagURI is followed: the first one that has it, or -1 if there is none.
+    private int getFollowedWrapperAdIndex() {
+        ArrayList<Ad> ads = vast.getAds();
+        if (ads != null) {
+            for (int i = 0; i < ads.size(); i++) {
+                Ad ad = ads.get(i);
+                if (ad.getWrapper() != null && ad.getWrapper().getVastUrl() != null) {
+                    return i;
+                }
+            }
+        }
+        return -1;
+    }
+
+    //Returns the URL of the best media file fit for the device, see getBestMediaFile()
     public String getMediaFileUrl(AdResponseParserVast parserVast, int index) {
-        String myBestMediaFileURL = null;
         /**
          * Here we use a recursion pattern to traverse the nested VAST nodes "parserVast",
          * until we reach the last nested node, which should be InLine,
-         * and then we get its meduaFile URL.
+         * and then we get its media file URL.
          */
         if (wrappedVASTXml != null) {
-            wrappedVASTXml.getMediaFileUrl(wrappedVASTXml, index);
+            return wrappedVASTXml.getMediaFileUrl(wrappedVASTXml, index);
         }
-        /**
-         * Now that we have reached the last node, we can get its mediaFileUrl.
-         * The index selects the ad, see getPlayableAdIndex(). Only one ad is rendered,
-         * so we still have to figure out a solution for Ad pods.
-         */
-        else {
+        MediaFile mediaFile = findBestMediaFile(parserVast.vast, index);
+        return mediaFile != null ? mediaFile.getValue() : null;
+    }
 
-            Ad ad = parserVast.vast.getAds().get(index);
+    /**
+     * Returns the media file to play: the supported one with the highest resolution in the first Linear creative
+     * of the ad that has one, or null if there is none. The index selects the ad of the last response in
+     * the wrapper chain, see getPlayableAdIndex(). Only one ad is rendered, so we still have to figure out
+     * a solution for Ad pods.
+     */
+    @Nullable
+    public MediaFile getBestMediaFile(int index) {
+        if (wrappedVASTXml != null) {
+            return wrappedVASTXml.getBestMediaFile(index);
+        }
+        return findBestMediaFile(vast, index);
+    }
 
-            Linear linear = findPlayableLinear(ad.getInline());
-            if (linear == null) {
-                return myBestMediaFileURL;
-            }
-            ArrayList<MediaFile> eligibleMediaFiles = getSupportedMediaFiles(linear);
+    @Nullable
+    private static MediaFile findBestMediaFile(VAST vast, int index) {
+        ArrayList<Ad> ads = vast.getAds();
+        if (ads == null || index < 0 || index >= ads.size()) {
+            return null;
+        }
+        Linear linear = findPlayableLinear(ads.get(index).getInline());
+        if (linear == null) {
+            return null;
+        }
 
-            // choose the one with the highest resolution amongst all
-            MediaFile best = eligibleMediaFiles.get(0);
-            int bestValues = (Utils.isBlank(best.getWidth())
-                              ? 0
-                              : Integer.parseInt(best.getWidth())) * (Utils.isBlank(best.getHeight())
-                                                                      ? 0
-                                                                      : Integer.parseInt(best.getHeight()));
-            myBestMediaFileURL = best.getValue();
-
-            for (int i = 0; i < eligibleMediaFiles.size(); i++) {
-                MediaFile current = eligibleMediaFiles.get(i);
-                int currentValues = (Utils.isBlank(current.getWidth())
-                                     ? 0
-                                     : Integer.parseInt(current.getWidth())) * (Utils.isBlank(current.getHeight())
-                                                                                ? 0
-                                                                                : Integer.parseInt(current.getHeight()));
-                if (currentValues > bestValues) {
-                    bestValues = currentValues;
-                    best = current;
-                    myBestMediaFileURL = best.getValue();
-                }
+        // choose the one with the highest resolution amongst all
+        MediaFile best = null;
+        int bestResolution = 0;
+        for (MediaFile current : getSupportedMediaFiles(linear)) {
+            int currentResolution = parseDimension(current.getWidth()) * parseDimension(current.getHeight());
+            if (best == null || currentResolution > bestResolution) {
+                best = current;
+                bestResolution = currentResolution;
             }
         }
-        return myBestMediaFileURL;
+        return best;
+    }
+
+    /**
+     * Returns a MediaFile or Companion width or height in pixels, or 0 if it is missing or not a number.
+     */
+    public static int parseDimension(@Nullable String value) {
+        if (Utils.isBlank(value)) {
+            return 0;
+        }
+        try {
+            return Integer.parseInt(value.trim());
+        } catch (NumberFormatException e) {
+            LogUtil.warning(TAG, "Invalid VAST dimension: " + value);
+            return 0;
+        }
     }
 
     /**
@@ -291,23 +313,9 @@ public class AdResponseParserVast extends AdResponseParserBase {
     }
 
     // An ad may have several Linear creatives, and the first one may have no media file the SDK can play.
-    // The video, its duration, skip offset, trackers and clicks all come from the Linear that is played:
-    // the first one with a supported media file. Without such a Linear, the first one is used and
-    // the ad fails to load for the missing media file, as before.
-    @Nullable
-    private static Linear findLinear(@Nullable InLine inline) {
-        Linear playableLinear = findPlayableLinear(inline);
-        if (playableLinear != null || inline == null || inline.getCreatives() == null) {
-            return playableLinear;
-        }
-        for (Creative creative : inline.getCreatives()) {
-            if (creative.getLinear() != null) {
-                return creative.getLinear();
-            }
-        }
-        return null;
-    }
-
+    // The video, its size, duration, skip offset, trackers and clicks all come from the Linear that is played:
+    // the first one with a supported media file. Without such a Linear, the ad fails to load
+    // with NO_SUPPORTED_MEDIA_ERROR, see CreativeModelsMakerVast.
     @Nullable
     private static Linear findPlayableLinear(@Nullable InLine inline) {
         if (inline == null || inline.getCreatives() == null) {
@@ -335,9 +343,12 @@ public class AdResponseParserVast extends AdResponseParserBase {
     }
 
     // The index passed to the helpers below selects the ad of the last response in the wrapper chain.
-    // Wrapper responses contribute their first ad.
+    // Wrapper responses contribute the Wrapper ad that was followed, see getVastUrl().
     private static int getAdIndex(AdResponseParserVast parserVast, int index) {
-        return parserVast.wrappedVASTXml == null ? index : 0;
+        if (parserVast.wrappedVASTXml == null) {
+            return index;
+        }
+        return Math.max(parserVast.getFollowedWrapperAdIndex(), 0);
     }
 
     @VisibleForTesting
@@ -374,7 +385,7 @@ public class AdResponseParserVast extends AdResponseParserBase {
         Ad ad = vast.getAds().get(index);
         if (ad.getInline() != null) {
 
-            Linear linear = findLinear(ad.getInline());
+            Linear linear = findPlayableLinear(ad.getInline());
             if (linear != null) {
 
                 return linear.getTrackingEvents();
@@ -454,7 +465,7 @@ public class AdResponseParserVast extends AdResponseParserBase {
 
             Ad ad = parserVast.vast.getAds().get(index);
 
-            Linear linear = ad != null ? findLinear(ad.getInline()) : null;
+            Linear linear = ad != null ? findPlayableLinear(ad.getInline()) : null;
             if (linear != null) {
 
                 return linear.getSkipOffset();
@@ -471,8 +482,8 @@ public class AdResponseParserVast extends AdResponseParserBase {
 
             Ad ad = parserVast.vast.getAds().get(index);
 
-            Linear linear = ad != null ? findLinear(ad.getInline()) : null;
-            if (linear != null) {
+            Linear linear = ad != null ? findPlayableLinear(ad.getInline()) : null;
+            if (linear != null && linear.getDuration() != null) {
 
                 return linear.getDuration().getValue();
             }
@@ -556,7 +567,7 @@ public class AdResponseParserVast extends AdResponseParserBase {
 
             Ad ad = parserVast.vast.getAds().get(index);
 
-            Linear linear = findLinear(ad.getInline());
+            Linear linear = findPlayableLinear(ad.getInline());
             if (linear != null && linear.getVideoClicks() != null && linear.getVideoClicks().getClickThrough() != null) {
 
                 return linear.getVideoClicks().getClickThrough().getValue();
@@ -571,7 +582,7 @@ public class AdResponseParserVast extends AdResponseParserBase {
 
         if (ad.getInline() != null) {
 
-            Linear linear = findLinear(ad.getInline());
+            Linear linear = findPlayableLinear(ad.getInline());
             if (linear != null && linear.getVideoClicks() != null) {
 
                 return linear.getVideoClicks().getClickTrackings();
@@ -767,39 +778,5 @@ public class AdResponseParserVast extends AdResponseParserBase {
      */
     public AdResponseParserVast getWrappedVASTXml() {
         return wrappedVASTXml;
-    }
-
-    public int getWidth() {
-        try {
-            return Integer.parseInt(vast.getAds()
-                                        .get(0)
-                                        .getInline()
-                                        .getCreatives()
-                                        .get(0)
-                                        .getLinear()
-                                        .getMediaFiles()
-                                        .get(0)
-                                        .getWidth());
-        }
-        catch (Exception e) {
-            return 0;
-        }
-    }
-
-    public int getHeight() {
-        try {
-            return Integer.parseInt(vast.getAds()
-                                        .get(0)
-                                        .getInline()
-                                        .getCreatives()
-                                        .get(0)
-                                        .getLinear()
-                                        .getMediaFiles()
-                                        .get(0)
-                                        .getHeight());
-        }
-        catch (Exception e) {
-            return 0;
-        }
     }
 }

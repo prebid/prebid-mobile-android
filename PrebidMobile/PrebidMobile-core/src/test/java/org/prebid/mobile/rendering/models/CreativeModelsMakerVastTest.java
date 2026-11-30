@@ -20,6 +20,7 @@ import okhttp3.HttpUrl;
 import okhttp3.mockwebserver.MockResponse;
 import okhttp3.mockwebserver.MockWebServer;
 import org.hamcrest.MatcherAssert;
+import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -32,13 +33,17 @@ import org.prebid.mobile.rendering.models.internal.VastExtractorResult;
 import org.prebid.mobile.rendering.networking.BaseNetworkTask;
 import org.prebid.mobile.rendering.networking.MyShadowAsyncTask;
 import org.prebid.mobile.rendering.networking.modelcontrollers.AsyncVastLoader;
+import org.prebid.mobile.rendering.networking.tracking.TrackingManager;
 import org.prebid.mobile.rendering.parser.AdResponseParserBase;
 import org.prebid.mobile.rendering.parser.AdResponseParserVast;
 import org.prebid.mobile.rendering.utils.helpers.AppInfoManager;
 import org.prebid.mobile.rendering.utils.helpers.Utils;
 import org.prebid.mobile.rendering.video.VideoAdEvent;
 import org.prebid.mobile.rendering.video.VideoCreativeModel;
+import org.prebid.mobile.rendering.video.vast.VASTErrorCodes;
+import org.prebid.mobile.rendering.video.vast.Verification;
 import org.prebid.mobile.test.utils.ResourceUtils;
+import org.prebid.mobile.test.utils.WhiteBox;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.annotation.Config;
 import org.robolectric.annotation.LooperMode;
@@ -52,7 +57,7 @@ import java.util.List;
 import static org.hamcrest.CoreMatchers.containsString;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.Mockito.*;
 import static org.prebid.mobile.rendering.video.VideoAdEvent.Event.AD_IMPRESSION;
@@ -72,6 +77,11 @@ public class CreativeModelsMakerVastTest {
         adConfiguration = new AdUnitConfiguration();
         adConfiguration.setRewarded(true);
         mockListener = mock(AdLoadListener.class);
+    }
+
+    @After
+    public void tearDown() {
+        WhiteBox.setStaticVariableTo(TrackingManager.class, "sInstance", null);
     }
 
     @Test
@@ -249,8 +259,8 @@ public class CreativeModelsMakerVastTest {
     @Test
     public void testMakeModels_unsupportedLinearBeforeSupportedLinear() throws Exception {
         String xml = vast(inlineAd("1",
-                linear("vpaid", "application/javascript", "00:00:10", 640, 480),
-                linear("mp4", "video/mp4", "00:00:15", 640, 480)
+                linear("vpaid", "application/javascript", "00:00:10", 720, 1280),
+                linear("mp4", "video/mp4", "00:00:15", 1280, 720)
         ));
 
         CreativeModelsMaker.Result result = makeModels(xml);
@@ -258,6 +268,9 @@ public class CreativeModelsMakerVastTest {
         assertEquals(1, result.creativeModels.size());
         VideoCreativeModel videoModel = (VideoCreativeModel) result.creativeModels.get(0);
         assertEquals("https://example.com/mp4.media", videoModel.getMediaUrl());
+        assertEquals(1280, videoModel.getWidth());
+        assertEquals(720, videoModel.getHeight());
+        assertEquals("1280x720", adConfiguration.getInterstitialSize());
         assertEquals(15_000, videoModel.getMediaDuration());
         assertEquals(5_000, videoModel.getSkipOffset());
         assertEquals("https://example.com/mp4/clickThrough", videoModel.getVastClickthroughUrl());
@@ -303,11 +316,11 @@ public class CreativeModelsMakerVastTest {
     public void testMakeModels_unplayableAdBeforePlayableAd() throws Exception {
         String xml = vast(
                 inlineAd("1",
-                        linear("vpaid", "application/javascript", "00:00:10", 640, 480),
+                        linear("vpaid", "application/javascript", "00:00:10", 720, 1280),
                         companion("https://example.com/companion-1.png")
                 ),
                 inlineAd("2",
-                        linear("mp4", "video/mp4", "00:00:15", 640, 480),
+                        linear("mp4", "video/mp4", "00:00:15", 1280, 720),
                         companion("https://example.com/companion-2.png")
                 )
         );
@@ -317,7 +330,14 @@ public class CreativeModelsMakerVastTest {
         assertEquals(2, result.creativeModels.size());
         VideoCreativeModel videoModel = (VideoCreativeModel) result.creativeModels.get(0);
         assertEquals("https://example.com/mp4.media", videoModel.getMediaUrl());
+        assertEquals(1280, videoModel.getWidth());
+        assertEquals(720, videoModel.getHeight());
         assertEquals(15_000, videoModel.getMediaDuration());
+        assertNotNull(videoModel.getAdVerifications());
+        List<Verification> verifications = videoModel.getAdVerifications().getVerifications();
+        assertEquals(1, verifications.size());
+        assertEquals("vendor-2", verifications.get(0).getVendor());
+        assertEquals("https://example.com/verification/2.js", verifications.get(0).getJsResource());
         HashMap<VideoAdEvent.Event, ArrayList<String>> videoEventUrls = videoModel.getVideoEventUrls();
         assertEquals(Arrays.asList("https://example.com/imp/2"), videoEventUrls.get(AD_IMPRESSION));
         assertEquals(Arrays.asList("https://example.com/error/2"), videoEventUrls.get(VideoAdEvent.Event.AD_ERROR));
@@ -331,16 +351,7 @@ public class CreativeModelsMakerVastTest {
     // The wrapper keeps contributing its own ad while the second ad of the wrapped response is rendered.
     @Test
     public void testMakeModels_wrapperThenPlayableSecondAd() throws Exception {
-        String wrapperXml = vast(
-                "<Ad id=\"w\"><Wrapper><AdSystem>test</AdSystem>"
-                + "<VASTAdTagURI><![CDATA[https://example.com/wrapped]]></VASTAdTagURI>"
-                + "<Error><![CDATA[https://example.com/error/w]]></Error>"
-                + "<Impression><![CDATA[https://example.com/imp/w]]></Impression>"
-                + "<Creatives><Creative><Linear><TrackingEvents>"
-                + "<Tracking event=\"start\"><![CDATA[https://example.com/w/start]]></Tracking>"
-                + "</TrackingEvents></Linear></Creative></Creatives>"
-                + "</Wrapper></Ad>"
-        );
+        String wrapperXml = vast(wrapperAd("w"));
         String wrappedXml = vast(
                 inlineAd("1", linear("vpaid", "application/javascript", "00:00:10", 640, 480)),
                 inlineAd("2", linear("mp4", "video/mp4", "00:00:15", 640, 480))
@@ -360,20 +371,75 @@ public class CreativeModelsMakerVastTest {
         assertEquals(Arrays.asList("https://example.com/error/2", "https://example.com/error/w"), videoEventUrls.get(VideoAdEvent.Event.AD_ERROR));
     }
 
-    // Without a playable Linear the first one is still used, and the load fails later for the missing media file.
+    // The followed Wrapper ad, not the first ad of the wrapper response, contributes its trackers.
     @Test
-    public void testMakeModels_noSupportedMedia() throws Exception {
-        String xml = vast(
-                inlineAd("1", linear("vpaid", "application/javascript", "00:00:10", 640, 480)),
-                inlineAd("2", linear("flv", "video/x-flv", "00:00:15", 640, 480))
+    public void testMakeModels_wrapperAdAfterInlineAd() throws Exception {
+        String wrapperXml = vast(
+                inlineAd("0", linear("other", "video/mp4", "00:00:10", 640, 480)),
+                wrapperAd("w")
         );
+        String wrappedXml = vast(inlineAd("1", linear("mp4", "video/mp4", "00:00:15", 640, 480)));
+        AdResponseParserVast rootParser = new AdResponseParserVast(wrapperXml);
+        AdResponseParserVast latestParser = new AdResponseParserVast(wrappedXml);
+        rootParser.setWrapper(latestParser);
+
+        CreativeModelsMaker.Result result = makeModels(rootParser, latestParser);
+
+        VideoCreativeModel videoModel = (VideoCreativeModel) result.creativeModels.get(0);
+        assertEquals("https://example.com/mp4.media", videoModel.getMediaUrl());
+        HashMap<VideoAdEvent.Event, ArrayList<String>> videoEventUrls = videoModel.getVideoEventUrls();
+        assertEquals(Arrays.asList("https://example.com/imp/w", "https://example.com/imp/1"), videoEventUrls.get(AD_IMPRESSION));
+        assertEquals(Arrays.asList("https://example.com/w/start", "https://example.com/mp4/start"), videoEventUrls.get(VideoAdEvent.Event.AD_START));
+        assertEquals(Arrays.asList("https://example.com/error/1", "https://example.com/error/w"), videoEventUrls.get(VideoAdEvent.Event.AD_ERROR));
+    }
+
+    // VAST does not mandate the creative order, so the size has to come from the media file that is played.
+    @Test
+    public void testMakeModels_companionBeforeLinear() throws Exception {
+        String xml = vast(inlineAd("1",
+                companion("https://example.com/companion-1.png"),
+                linear("mp4", "video/mp4", "00:00:15", 1280, 720)
+        ));
 
         CreativeModelsMaker.Result result = makeModels(xml);
 
         VideoCreativeModel videoModel = (VideoCreativeModel) result.creativeModels.get(0);
-        assertNull(videoModel.getMediaUrl());
-        assertEquals(10_000, videoModel.getMediaDuration());
-        assertEquals(Arrays.asList("https://example.com/imp/1"), videoModel.getVideoEventUrls().get(AD_IMPRESSION));
+        assertEquals("https://example.com/mp4.media", videoModel.getMediaUrl());
+        assertEquals(1280, videoModel.getWidth());
+        assertEquals(720, videoModel.getHeight());
+    }
+
+    // Without a playable Linear the load fails right away, and the Error URIs are requested with code 403.
+    @Test
+    public void testMakeModels_noSupportedMedia() throws Exception {
+        TrackingManager mockTrackingManager = mock(TrackingManager.class);
+        WhiteBox.setStaticVariableTo(TrackingManager.class, "sInstance", mockTrackingManager);
+        String xml = vast(
+                inlineAd("1", linear("vpaid", "application/javascript", "00:00:10", 640, 480)),
+                inlineAd("2", linear("flv", "video/x-flv", "00:00:15", 640, 480))
+        ).replace("https://example.com/error/1", "https://example.com/error/1?code=[ERRORCODE]");
+        AdResponseParserVast parser = new AdResponseParserVast(xml);
+
+        new CreativeModelsMakerVast(null, mockListener).makeModels(adConfiguration, parser, parser);
+
+        ArgumentCaptor<AdException> exceptionCaptor = ArgumentCaptor.forClass(AdException.class);
+        verify(mockListener).onFailedToLoadAd(exceptionCaptor.capture(), any());
+        verify(mockListener, never()).onCreativeModelReady(any());
+        MatcherAssert.assertThat(exceptionCaptor.getValue().getMessage(), containsString(VASTErrorCodes.NO_SUPPORTED_MEDIA_ERROR.toString()));
+        verify(mockTrackingManager).fireEventTrackingURLs(Arrays.asList("https://example.com/error/1?code=403"));
+    }
+
+    @Test
+    public void testMakeModels_linearWithoutDuration() throws Exception {
+        String xml = vast(inlineAd("1", linear("mp4", "video/mp4", null, 640, 480)));
+        AdResponseParserVast parser = new AdResponseParserVast(xml);
+
+        new CreativeModelsMakerVast(null, mockListener).makeModels(adConfiguration, parser, parser);
+
+        ArgumentCaptor<AdException> exceptionCaptor = ArgumentCaptor.forClass(AdException.class);
+        verify(mockListener).onFailedToLoadAd(exceptionCaptor.capture(), any());
+        verify(mockListener, never()).onCreativeModelReady(any());
+        MatcherAssert.assertThat(exceptionCaptor.getValue().getMessage(), containsString("the Linear creative has no Duration"));
     }
 
     private CreativeModelsMaker.Result makeModels(String inlineXml) throws Exception {
@@ -397,15 +463,30 @@ public class CreativeModelsMakerVastTest {
         return "<Ad id=\"" + id + "\"><InLine><AdSystem>test</AdSystem><AdTitle>t</AdTitle>"
                + "<Error><![CDATA[https://example.com/error/" + id + "]]></Error>"
                + "<Impression><![CDATA[https://example.com/imp/" + id + "]]></Impression>"
+               + "<AdVerifications><Verification vendor=\"vendor-" + id + "\">"
+               + "<JavaScriptResource apiFramework=\"omid\"><![CDATA[https://example.com/verification/" + id + ".js]]></JavaScriptResource>"
+               + "</Verification></AdVerifications>"
                + "<Creatives>" + String.join("", creatives) + "</Creatives>"
                + "</InLine></Ad>";
     }
 
+    private static String wrapperAd(String id) {
+        return "<Ad id=\"" + id + "\"><Wrapper><AdSystem>test</AdSystem>"
+               + "<VASTAdTagURI><![CDATA[https://example.com/wrapped]]></VASTAdTagURI>"
+               + "<Error><![CDATA[https://example.com/error/" + id + "]]></Error>"
+               + "<Impression><![CDATA[https://example.com/imp/" + id + "]]></Impression>"
+               + "<Creatives><Creative><Linear><TrackingEvents>"
+               + "<Tracking event=\"start\"><![CDATA[https://example.com/" + id + "/start]]></Tracking>"
+               + "</TrackingEvents></Linear></Creative></Creatives>"
+               + "</Wrapper></Ad>";
+    }
+
     // Every URL of the creative starts with https://example.com/<name>, so the tests can tell where it came from.
+    // A null duration leaves out the Duration element.
     private static String linear(String name, String mimeType, String duration, int width, int height) {
         String base = "https://example.com/" + name;
         return "<Creative><Linear skipoffset=\"00:00:05\">"
-               + "<Duration>" + duration + "</Duration>"
+               + (duration != null ? "<Duration>" + duration + "</Duration>" : "")
                + "<TrackingEvents><Tracking event=\"start\"><![CDATA[" + base + "/start]]></Tracking></TrackingEvents>"
                + "<VideoClicks>"
                + "<ClickThrough><![CDATA[" + base + "/clickThrough]]></ClickThrough>"
