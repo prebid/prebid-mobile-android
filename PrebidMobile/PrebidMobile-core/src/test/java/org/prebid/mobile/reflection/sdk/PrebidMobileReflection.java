@@ -1,13 +1,11 @@
 package org.prebid.mobile.reflection.sdk;
 
-import android.content.Context;
-
-import org.mockito.Mockito;
 import org.prebid.mobile.Host;
 import org.prebid.mobile.PrebidMobile;
 import org.prebid.mobile.reflection.Reflection;
 import org.prebid.mobile.rendering.sdk.InitializationNotifier;
 import org.prebid.mobile.rendering.sdk.PrebidContextHolder;
+import org.robolectric.RuntimeEnvironment;
 
 public class PrebidMobileReflection {
 
@@ -26,7 +24,8 @@ public class PrebidMobileReflection {
     public static void setFlagsThatSdkIsInitialized() {
         Reflection.setStaticVariableTo(InitializationNotifier.class, "tasksCompletedSuccessfully", true);
         Reflection.setStaticVariableTo(InitializationNotifier.class, "initializationInProgress", false);
-        PrebidContextHolder.setContext(Mockito.mock(Context.class));
+        // Robolectric retains the application, while the SDK's context holder uses a weak reference.
+        PrebidContextHolder.setContext(RuntimeEnvironment.getApplication());
     }
 
     public static void setFlagsThatSdkIsNotInitialized() {
