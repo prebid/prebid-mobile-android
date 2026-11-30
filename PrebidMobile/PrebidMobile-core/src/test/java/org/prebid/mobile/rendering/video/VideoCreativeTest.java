@@ -162,6 +162,34 @@ public class VideoCreativeTest {
     }
 
     @Test
+    public void startEvent_reportsVastDurationInSecondsToOm() {
+        VideoPlayerView mockView = mock(VideoPlayerView.class);
+        // When the start event fires, ExoPlayer doesn't know the duration yet: (int) C.TIME_UNSET is 1.
+        when(mockView.getDuration()).thenReturn(1);
+        when(mockView.getVolume()).thenReturn(0.5f);
+        when(mockVideoCreativeView.getVideoPlayerView()).thenReturn(mockView);
+        when(mockModel.getMediaDuration()).thenReturn(15500L);
+
+        videoCreative.onEvent(VideoAdEvent.Event.AD_START);
+
+        verify(mockModel).trackVideoAdStarted(15.5f, 0.5f);
+    }
+
+    @Test
+    public void startEvent_withoutVastDuration_reportsZeroDurationToOm() {
+        VideoPlayerView mockView = mock(VideoPlayerView.class);
+        when(mockView.getDuration()).thenReturn(1);
+        when(mockView.getVolume()).thenReturn(0.5f);
+        when(mockVideoCreativeView.getVideoPlayerView()).thenReturn(mockView);
+        // An empty VAST duration is parsed as -1.
+        when(mockModel.getMediaDuration()).thenReturn(-1L);
+
+        videoCreative.onEvent(VideoAdEvent.Event.AD_START);
+
+        verify(mockModel).trackVideoAdStarted(0f, 0.5f);
+    }
+
+    @Test
     public void destroyTest() throws Exception {
         VideoDownloadTask mockVideoDownloadTask = mock(VideoDownloadTask.class);
         WhiteBox.field(VideoCreative.class, "videoDownloadTask").set(videoCreative, mockVideoDownloadTask);
