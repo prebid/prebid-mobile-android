@@ -103,7 +103,7 @@ public class DeviceInfoImplTest {
 
     @Test
     @Config(sdk = {30, 31, 34})
-    public void screenSize_usesWindowContextAndTracksRotation() {
+    public void screenSize_usesWindowContextAndReadsMetricsOnEachCall() {
         DisplayManager displayManager = mock(DisplayManager.class);
         Display display = mock(Display.class);
         Context displayContext = mock(Context.class);
@@ -133,6 +133,7 @@ public class DeviceInfoImplTest {
     @Config(sdk = {30, 31, 34})
     public void initialization_applicationContextDoesNotAccessWindowService() throws IllegalAccessException {
         Context applicationContext = spy(RuntimeEnvironment.getApplication());
+        doReturn(applicationContext).when(applicationContext).getApplicationContext();
         doThrow(new AssertionError("WindowManager requires a visual context"))
                 .when(applicationContext).getSystemService(Context.WINDOW_SERVICE);
 
@@ -140,6 +141,28 @@ public class DeviceInfoImplTest {
 
         assertNotNull(WhiteBox.field(DeviceInfoImpl.class, "windowManager").get(deviceInfo));
         verify(applicationContext, never()).getSystemService(Context.WINDOW_SERVICE);
+    }
+
+    @Test
+    @Config(sdk = {30, 31, 34})
+    public void initialization_windowContextFailureLeavesScreenSizeZero() throws IllegalAccessException {
+        DisplayManager displayManager = mock(DisplayManager.class);
+        Display display = mock(Display.class);
+        Context displayContext = mock(Context.class);
+        when(mockContext.getSystemService(Context.DISPLAY_SERVICE)).thenReturn(displayManager);
+        when(displayManager.getDisplay(Display.DEFAULT_DISPLAY)).thenReturn(display);
+        when(mockContext.createDisplayContext(display)).thenReturn(displayContext);
+        when(displayContext.createWindowContext(WindowManager.LayoutParams.TYPE_APPLICATION, null))
+                .thenThrow(new UnsupportedOperationException("Too many unused window contexts"));
+
+        deviceInfoImpl = new DeviceInfoImpl(mockContext);
+
+        assertEquals(0, deviceInfoImpl.getScreenWidth());
+        assertEquals(0, deviceInfoImpl.getScreenHeight());
+        // The constructor went on to the managers after the window manager.
+        assertNotNull(WhiteBox.field(DeviceInfoImpl.class, "keyguardManager").get(deviceInfoImpl));
+        assertNotNull(WhiteBox.field(DeviceInfoImpl.class, "packageManager").get(deviceInfoImpl));
+        verify(mockContext, never()).getSystemService(Context.WINDOW_SERVICE);
     }
 
     @Test
