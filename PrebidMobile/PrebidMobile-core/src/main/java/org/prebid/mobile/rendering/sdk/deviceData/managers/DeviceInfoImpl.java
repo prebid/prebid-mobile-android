@@ -61,7 +61,8 @@ public class DeviceInfoImpl extends BaseManager implements DeviceInfoManager {
 
         if (context != null) {
             telephonyManager = (TelephonyManager) context.getSystemService(Context.TELEPHONY_SERVICE);
-            windowManager = (WindowManager) context.getSystemService(Context.WINDOW_SERVICE);
+            // SDK initialization passes the application context, which can't provide visual services.
+            windowManager = Utils.getWindowManager(context);
             powerManager = (PowerManager) context.getSystemService(Context.POWER_SERVICE);
             keyguardManager = (KeyguardManager) context.getSystemService(Context.KEYGUARD_SERVICE);
             packageManager = context.getPackageManager();

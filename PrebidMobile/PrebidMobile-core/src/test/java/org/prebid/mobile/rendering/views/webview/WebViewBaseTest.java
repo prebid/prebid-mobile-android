@@ -32,6 +32,7 @@ import org.prebid.mobile.test.utils.ResourceUtils;
 import org.prebid.mobile.test.utils.WhiteBox;
 import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
+import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
 import org.robolectric.annotation.LooperMode;
 
@@ -78,6 +79,20 @@ public class WebViewBaseTest {
         webViewBase.initContainsIFrame(ResourceUtils.convertResourceToString("ad_no_iframe"));
 
         assertFalse(webViewBase.containsIFrame());
+    }
+
+    @Test
+    @Config(sdk = {31, 34})
+    public void initializeWebSettings_applicationContextDoesNotAccessWindowService() {
+        Context applicationContext = spy(RuntimeEnvironment.getApplication());
+        doReturn(applicationContext).when(applicationContext).getApplicationContext();
+        WebViewBase webView = new WebViewBase(applicationContext, adHTML, 100, 200, mockPreloadListener, mockMraidListener);
+        // The View constructor itself may ask the context for a WindowManager.
+        clearInvocations(applicationContext);
+
+        webView.initializeWebSettings();
+
+        verify(applicationContext, never()).getSystemService(Context.WINDOW_SERVICE);
     }
 
     @Test
