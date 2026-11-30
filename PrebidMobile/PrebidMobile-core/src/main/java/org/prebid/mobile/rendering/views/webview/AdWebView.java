@@ -82,7 +82,8 @@ public class AdWebView extends WebView {
         int screenHeight = 0;
 
         if (getContext() != null) {
-            WindowManager windowManager = (WindowManager) getContext().getSystemService(Context.WINDOW_SERVICE);
+            // Interstitials can be loaded with the application context, which can't provide visual services.
+            WindowManager windowManager = Utils.getWindowManager(getContext());
             screenWidth = Utils.getWindowWidth(windowManager);
             screenHeight = Utils.getWindowHeight(windowManager);
         }
