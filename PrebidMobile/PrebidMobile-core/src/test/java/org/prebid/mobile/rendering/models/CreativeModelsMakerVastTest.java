@@ -442,6 +442,22 @@ public class CreativeModelsMakerVastTest {
         MatcherAssert.assertThat(exceptionCaptor.getValue().getMessage(), containsString("the Linear creative has no Duration"));
     }
 
+    // An empty <Duration> still loads, as on master: the duration is unknown (-1).
+    @Test
+    public void testMakeModels_linearWithEmptyDuration() throws Exception {
+        for (String emptyDuration : Arrays.asList("<Duration></Duration>", "<Duration/>", "<Duration>  </Duration>")) {
+            String xml = vast(inlineAd("1", linear("mp4", "video/mp4", "00:00:15", 640, 480)))
+                    .replace("<Duration>00:00:15</Duration>", emptyDuration);
+            reset(mockListener);
+
+            CreativeModelsMaker.Result result = makeModels(xml);
+
+            VideoCreativeModel videoModel = (VideoCreativeModel) result.creativeModels.get(0);
+            assertEquals(emptyDuration, "https://example.com/mp4.media", videoModel.getMediaUrl());
+            assertEquals(emptyDuration, -1, videoModel.getMediaDuration());
+        }
+    }
+
     private CreativeModelsMaker.Result makeModels(String inlineXml) throws Exception {
         AdResponseParserVast parser = new AdResponseParserVast(inlineXml);
         return makeModels(parser, parser);

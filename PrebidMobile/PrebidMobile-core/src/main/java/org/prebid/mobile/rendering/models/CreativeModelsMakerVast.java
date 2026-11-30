@@ -132,7 +132,8 @@ public class CreativeModelsMakerVast extends CreativeModelsMaker {
             final String skipOffset = latestVastWrapperParser.getSkipOffset(latestVastWrapperParser, adIndex);
             final AdVerifications adVerifications = rootVastParser.getAdVerification(latestVastWrapperParser, adIndex);
 
-            if (Utils.isBlank(videoDuration)) {
+            // Only a missing <Duration> fails. An empty one loads as before, with the duration unknown (-1).
+            if (videoDuration == null) {
                 notifyErrorListener("Video failed: the Linear creative has no Duration");
                 return;
             }
