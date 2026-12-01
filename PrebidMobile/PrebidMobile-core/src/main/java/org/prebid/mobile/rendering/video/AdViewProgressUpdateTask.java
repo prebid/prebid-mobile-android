@@ -126,7 +126,7 @@ public class AdViewProgressUpdateTask extends AsyncTask<Void, Long, Void> {
 
                         try {
                             if (videoDuration > 0) {
-                                publishProgress((current * 100 / videoDuration), videoDuration);
+                                publishProgress((current * 100 / videoDuration), videoDuration, current);
                             }
                             if (current >= videoDuration) {
                                 break;
@@ -160,6 +160,10 @@ public class AdViewProgressUpdateTask extends AsyncTask<Void, Long, Void> {
         super.onProgressUpdate(values);
 
         Long completionPercentage = values[0];
+
+        if (values.length > 2) {
+            trackEventListener.onPlaybackProgress(values[2]);
+        }
 
         if (percentageForReward != null && completionPercentage >= percentageForReward) {
             config.getRewardManager().notifyRewardListener();

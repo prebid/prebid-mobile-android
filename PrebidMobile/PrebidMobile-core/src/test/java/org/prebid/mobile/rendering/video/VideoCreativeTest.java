@@ -22,6 +22,7 @@ import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.Mockito;
 import org.mockito.MockitoAnnotations;
@@ -296,6 +297,71 @@ public class VideoCreativeTest {
         videoCreative.onVideoInterstitialClosed();
         verify(mockVideoCreativeView).destroy();
         verify(mockListener).creativeDidComplete(any(AbstractCreative.class));
+    }
+
+    @Test
+    public void onVideoInterstitialClosed_whilePlaying_tracksCloseLinearOnce() {
+        videoCreative.setCreativeViewListener(mock(CreativeViewListener.class));
+
+        videoCreative.onVideoInterstitialClosed();
+        videoCreative.onVideoInterstitialClosed();
+
+        verify(mockModel, times(1)).trackVideoEvent(VideoAdEvent.Event.AD_CLOSELINEAR);
+    }
+
+    @Test
+    public void onVideoInterstitialClosed_afterCompletionWithoutEndCard_tracksCloseLinear() {
+        videoCreative.setCreativeViewListener(mock(CreativeViewListener.class));
+
+        videoCreative.complete();
+        videoCreative.onVideoInterstitialClosed();
+
+        verify(mockModel).trackVideoEvent(VideoAdEvent.Event.AD_CLOSELINEAR);
+    }
+
+    // When the video ends or is skipped, the SDK closes it to show the end card, and the end card's close comes
+    // here too: the viewer did not close the video.
+    @Test
+    public void onVideoInterstitialClosed_afterCompletionWithEndCard_doesNotTrackCloseLinear() {
+        videoCreative.setCreativeViewListener(mock(CreativeViewListener.class));
+        when(mockModel.hasEndCard()).thenReturn(true);
+
+        videoCreative.complete();
+        videoCreative.onVideoInterstitialClosed();
+
+        verify(mockModel, never()).trackVideoEvent(VideoAdEvent.Event.AD_CLOSELINEAR);
+    }
+
+    @Test
+    public void onVideoInterstitialClosed_afterSkipWithEndCard_doesNotTrackCloseLinear() {
+        videoCreative.setCreativeViewListener(mock(CreativeViewListener.class));
+        when(mockModel.hasEndCard()).thenReturn(true);
+
+        videoCreative.skip();
+        videoCreative.onVideoInterstitialClosed();
+
+        verify(mockModel, never()).trackVideoEvent(VideoAdEvent.Event.AD_CLOSELINEAR);
+    }
+
+    @Test
+    public void onPlaybackProgress_tracksVastProgress() {
+        videoCreative.onPlaybackProgress(1_500);
+
+        verify(mockModel).trackVastProgress(1_500);
+    }
+
+    // A progress offset at the very end is reached when the video completes, also when the last progress update
+    // came before it.
+    @Test
+    public void complete_tracksProgressUpToTheDurationBeforeComplete() {
+        videoCreative.setCreativeViewListener(mock(CreativeViewListener.class));
+        when(mockModel.getMediaDuration()).thenReturn(20_000L);
+
+        videoCreative.complete();
+
+        InOrder inOrder = inOrder(mockModel);
+        inOrder.verify(mockModel).trackVastProgress(20_000);
+        inOrder.verify(mockModel).trackVideoEvent(VideoAdEvent.Event.AD_COMPLETE);
     }
 
     @Test
