@@ -102,6 +102,43 @@ public class VideoCreativeModelTest {
     }
 
     @Test
+    public void trackVastProgress_requestsEachUrlOnceWhenItsOffsetIsReached() {
+        videoCreativeModel.setProgressTrackers(Arrays.asList(
+                new VideoCreativeModel.ProgressTracker(1_000, "https://example.com/progress/1"),
+                new VideoCreativeModel.ProgressTracker(2_500, "https://example.com/progress/2.5"),
+                new VideoCreativeModel.ProgressTracker(2_500, "https://example.com/progress/2.5-second"),
+                new VideoCreativeModel.ProgressTracker(10_000, "https://example.com/progress/10")
+        ));
+
+        videoCreativeModel.trackVastProgress(500);
+        verifyNoInteractions(mockTrackingManager);
+
+        videoCreativeModel.trackVastProgress(1_000);
+        verify(mockTrackingManager).fireEventTrackingURLs(Arrays.asList("https://example.com/progress/1"));
+
+        videoCreativeModel.trackVastProgress(3_000);
+        verify(mockTrackingManager).fireEventTrackingURLs(Arrays.asList(
+                "https://example.com/progress/2.5",
+                "https://example.com/progress/2.5-second"
+        ));
+
+        // Played again from the start: nothing is requested twice.
+        videoCreativeModel.trackVastProgress(0);
+        videoCreativeModel.trackVastProgress(3_000);
+        verifyNoMoreInteractions(mockTrackingManager);
+
+        videoCreativeModel.trackVastProgress(30_000);
+        verify(mockTrackingManager).fireEventTrackingURLs(Arrays.asList("https://example.com/progress/10"));
+    }
+
+    @Test
+    public void trackVastProgress_noTrackers_requestsNothing() {
+        videoCreativeModel.trackVastProgress(30_000);
+
+        verifyNoInteractions(mockTrackingManager);
+    }
+
+    @Test
     public void trackVastError_noErrorUrls_requestsNothing() {
         videoCreativeModel.trackVastError(VASTErrorCodes.MEDIA_NOT_FOUND_ERROR);
 

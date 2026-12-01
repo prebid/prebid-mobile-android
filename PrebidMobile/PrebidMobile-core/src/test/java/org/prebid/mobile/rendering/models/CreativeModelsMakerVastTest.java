@@ -525,6 +525,115 @@ public class CreativeModelsMakerVastTest {
         }
     }
 
+    // Linear tracking events
+
+    @Test
+    public void testMakeModels_skipOffset() throws Exception {
+        assertEquals(5_000, makeVideoModel(trackedLinear("00:00:05", "00:00:20", null, "")).getSkipOffset());
+        assertEquals(5_500, makeVideoModel(trackedLinear("00:00:05.500", "00:00:20", null, "")).getSkipOffset());
+        // A percentage of the duration failed to parse, which made the ad skippable at once.
+        assertEquals(5_000, makeVideoModel(trackedLinear("25%", "00:00:20", null, "")).getSkipOffset());
+        assertEquals(-1, makeVideoModel(trackedLinear("abc%", "00:00:20", null, "")).getSkipOffset());
+        assertEquals(-1, makeVideoModel(trackedLinear(null, "00:00:20", null, "")).getSkipOffset());
+    }
+
+    @Test
+    public void testMakeModels_durationWithMilliseconds() throws Exception {
+        assertEquals(15_500, makeVideoModel(trackedLinear(null, "00:00:15.500", null, "")).getMediaDuration());
+    }
+
+    @Test
+    public void testMakeModels_skipAndCloseLinearTrackers() throws Exception {
+        VideoCreativeModel videoModel = makeVideoModel(trackedLinear(null, "00:00:20", null,
+                tracking("skip", null, "https://example.com/skip")
+                + tracking("close", null, "https://example.com/close")
+                + tracking("closeLinear", null, "https://example.com/closeLinear")));
+
+        HashMap<VideoAdEvent.Event, ArrayList<String>> videoEventUrls = videoModel.getVideoEventUrls();
+        assertEquals(Arrays.asList("https://example.com/skip"), videoEventUrls.get(VideoAdEvent.Event.AD_SKIP));
+        assertEquals(Arrays.asList("https://example.com/closeLinear"), videoEventUrls.get(VideoAdEvent.Event.AD_CLOSELINEAR));
+    }
+
+    // VAST 2.0 has no closeLinear: it reports the close of a Linear creative as close.
+    @Test
+    public void testMakeModels_vast2CloseTracker() throws Exception {
+        VideoCreativeModel videoModel = makeVideoModel(trackedLinear(null, "00:00:20", null,
+                tracking("close", null, "https://example.com/close")));
+
+        assertEquals(
+                Arrays.asList("https://example.com/close"),
+                videoModel.getVideoEventUrls().get(VideoAdEvent.Event.AD_CLOSELINEAR)
+        );
+    }
+
+    // Offsets in milliseconds, ordered by offset. Trackers with the same offset keep the order of the wrapper chain,
+    // from the Wrapper to the InLine ad. A tracker without an offset is left out.
+    @Test
+    public void testMakeModels_progressTrackersOfWrapperAndInlineAd() throws Exception {
+        String wrapperXml = vast(wrapperAdWithLinear("w",
+                tracking("progress", "25%", "https://example.com/progress/wrapper-25")
+                + tracking("progress", "00:00:10.000", "https://example.com/progress/wrapper-10s"),
+                null));
+        String inlineXml = vast(inlineAd("1", trackedLinear(null, "00:00:20", null,
+                tracking("progress", "100%", "https://example.com/progress/inline-100")
+                + tracking("progress", "50%", "https://example.com/progress/inline-50")
+                + tracking("progress", "00:00:05", "https://example.com/progress/inline-5s")
+                + tracking("progress", null, "https://example.com/progress/inline-no-offset"))));
+        AdResponseParserVast rootParser = new AdResponseParserVast(wrapperXml);
+        AdResponseParserVast latestParser = new AdResponseParserVast(inlineXml);
+        rootParser.setWrapper(latestParser);
+
+        VideoCreativeModel videoModel = (VideoCreativeModel) makeModels(rootParser, latestParser).creativeModels.get(0);
+
+        List<Long> offsets = new ArrayList<>();
+        List<String> urls = new ArrayList<>();
+        for (VideoCreativeModel.ProgressTracker tracker : videoModel.getProgressTrackers()) {
+            offsets.add(tracker.getOffsetMillis());
+            urls.add(tracker.getUrl());
+        }
+        assertEquals(Arrays.asList(5_000L, 5_000L, 10_000L, 10_000L, 20_000L), offsets);
+        assertEquals(Arrays.asList(
+                "https://example.com/progress/wrapper-25",
+                "https://example.com/progress/inline-5s",
+                "https://example.com/progress/wrapper-10s",
+                "https://example.com/progress/inline-50",
+                "https://example.com/progress/inline-100"
+        ), urls);
+    }
+
+    // ClickThrough
+
+    // An InLine ad without a ClickThrough takes the one of the closest Wrapper (VAST 4.3, section 2.3.5.2).
+    @Test
+    public void testMakeModels_clickThroughOfClosestWrapper() throws Exception {
+        AdResponseParserVast outerWrapper = new AdResponseParserVast(vast(wrapperAdWithLinear("outer", "", "https://example.com/click/outer")));
+        AdResponseParserVast innerWrapper = new AdResponseParserVast(vast(wrapperAdWithLinear("inner", "", "https://example.com/click/inner")));
+        AdResponseParserVast inline = new AdResponseParserVast(vast(inlineAd("1", trackedLinear(null, "00:00:20", null, ""))));
+        outerWrapper.setWrapper(innerWrapper);
+        innerWrapper.setWrapper(inline);
+
+        VideoCreativeModel videoModel = (VideoCreativeModel) makeModels(outerWrapper, inline).creativeModels.get(0);
+
+        assertEquals("https://example.com/click/inner", videoModel.getVastClickthroughUrl());
+    }
+
+    @Test
+    public void testMakeModels_inlineClickThroughWinsOverWrapper() throws Exception {
+        AdResponseParserVast wrapper = new AdResponseParserVast(vast(wrapperAdWithLinear("w", "", "https://example.com/click/wrapper")));
+        AdResponseParserVast inline = new AdResponseParserVast(vast(inlineAd("1",
+                trackedLinear(null, "00:00:20", "https://example.com/click/inline", ""))));
+        wrapper.setWrapper(inline);
+
+        VideoCreativeModel videoModel = (VideoCreativeModel) makeModels(wrapper, inline).creativeModels.get(0);
+
+        assertEquals("https://example.com/click/inline", videoModel.getVastClickthroughUrl());
+    }
+
+    private VideoCreativeModel makeVideoModel(String linear) throws Exception {
+        reset(mockListener);
+        return (VideoCreativeModel) makeModels(vast(inlineAd("1", linear))).creativeModels.get(0);
+    }
+
     private CreativeModelsMaker.Result makeModels(String inlineXml) throws Exception {
         AdResponseParserVast parser = new AdResponseParserVast(inlineXml);
         return makeModels(parser, parser);
@@ -590,6 +699,34 @@ public class CreativeModelsMakerVastTest {
                + "<MediaFiles><MediaFile delivery=\"progressive\" type=\"" + mimeType + "\" width=\"" + width + "\" height=\"" + height + "\">"
                + "<![CDATA[" + base + ".media]]></MediaFile></MediaFiles>"
                + "</Linear></Creative>";
+    }
+
+    // A Linear creative with the given skipoffset, ClickThrough and trackers; a null skipoffset or ClickThrough
+    // leaves it out.
+    private static String trackedLinear(String skipOffset, String duration, String clickThrough, String trackingEvents) {
+        return "<Creative><Linear" + (skipOffset != null ? " skipoffset=\"" + skipOffset + "\"" : "") + ">"
+               + "<Duration>" + duration + "</Duration>"
+               + "<TrackingEvents>" + trackingEvents + "</TrackingEvents>"
+               + (clickThrough != null ? "<VideoClicks><ClickThrough><![CDATA[" + clickThrough + "]]></ClickThrough></VideoClicks>" : "")
+               + "<MediaFiles><MediaFile delivery=\"progressive\" type=\"video/mp4\" width=\"640\" height=\"480\">"
+               + "<![CDATA[https://example.com/video.media]]></MediaFile></MediaFiles>"
+               + "</Linear></Creative>";
+    }
+
+    private static String tracking(String event, String offset, String url) {
+        return "<Tracking event=\"" + event + "\"" + (offset != null ? " offset=\"" + offset + "\"" : "") + ">"
+               + "<![CDATA[" + url + "]]></Tracking>";
+    }
+
+    // A Wrapper whose Linear creative adds trackers to, or a ClickThrough for, the ad it leads to.
+    private static String wrapperAdWithLinear(String id, String trackingEvents, String clickThrough) {
+        return "<Ad id=\"" + id + "\"><Wrapper><AdSystem>test</AdSystem>"
+               + "<VASTAdTagURI><![CDATA[https://example.com/wrapped]]></VASTAdTagURI>"
+               + "<Impression><![CDATA[https://example.com/imp/" + id + "]]></Impression>"
+               + "<Creatives><Creative><Linear><TrackingEvents>" + trackingEvents + "</TrackingEvents>"
+               + (clickThrough != null ? "<VideoClicks><ClickThrough><![CDATA[" + clickThrough + "]]></ClickThrough></VideoClicks>" : "")
+               + "</Linear></Creative></Creatives>"
+               + "</Wrapper></Ad>";
     }
 
     private static String companion(String imageUrl) {

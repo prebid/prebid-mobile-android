@@ -70,6 +70,13 @@ public class AdViewProgressUpdateTaskTest {
     }
 
     @Test
+    public void onProgressUpdate_reportsThePlayedTime() {
+        adViewProgressTask.onProgressUpdate(10L, (long) duration, 5L);
+
+        verify(mockVideoCreative).onPlaybackProgress(5L);
+    }
+
+    @Test
     public void onProgressUpdateTest() {
         assertFalse(adViewProgressTask.getFirstQuartile());
         adViewProgressTask.onProgressUpdate((long) 25);
