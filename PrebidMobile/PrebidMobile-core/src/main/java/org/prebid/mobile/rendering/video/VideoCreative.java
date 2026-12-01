@@ -57,6 +57,10 @@ public class VideoCreative extends VideoCreativeProtocol
 
     private String preloadedVideoFilePath;
 
+    // The video was played to the end or skipped.
+    private boolean playbackFinished;
+    private boolean closeLinearTracked;
+
     public VideoCreative(Context context,
                          @NonNull
                              VideoCreativeModel model, OmAdSessionManager omAdSessionManager, InterstitialManager interstitialManager)
@@ -109,6 +113,7 @@ public class VideoCreative extends VideoCreativeProtocol
     @Override
     public void skip() {
         LogUtil.debug(TAG, "Track 'skip' event");
+        playbackFinished = true;
         model.trackVideoEvent(VideoAdEvent.Event.AD_SKIP);
         // Send it to AdView
         getCreativeViewListener().creativeDidComplete(this);
@@ -137,6 +142,11 @@ public class VideoCreative extends VideoCreativeProtocol
         model.trackVideoEvent(trackingEvent);
 
         notifyCreativeViewListener(trackingEvent);
+    }
+
+    @Override
+    public void onPlaybackProgress(long playedMillis) {
+        model.trackVastProgress(playedMillis);
     }
 
     @Override
@@ -292,6 +302,13 @@ public class VideoCreative extends VideoCreativeProtocol
 
     @Override
     public void onVideoInterstitialClosed() {
+        // When the video of an ad with an end card ends or is skipped, the SDK closes it to show the end card,
+        // and the end card's close comes here too. Only a close of the video by the viewer is a closeLinear.
+        if (!closeLinearTracked && !(playbackFinished && model.hasEndCard())) {
+            closeLinearTracked = true;
+            model.trackVideoEvent(VideoAdEvent.Event.AD_CLOSELINEAR);
+        }
+
         if (videoCreativeView != null) {
             videoCreativeView.destroy();
         }
@@ -382,7 +399,11 @@ public class VideoCreative extends VideoCreativeProtocol
 
     protected void complete() {
         LogUtil.debug(TAG, "Track 'complete' event");
+        playbackFinished = true;
 
+        // The whole creative played, so every progress offset within its duration was reached,
+        // also one that the last progress update came too early for.
+        model.trackVastProgress(model.getMediaDuration());
         model.trackVideoEvent(VideoAdEvent.Event.AD_COMPLETE);
 
         if (videoCreativeView != null) {
