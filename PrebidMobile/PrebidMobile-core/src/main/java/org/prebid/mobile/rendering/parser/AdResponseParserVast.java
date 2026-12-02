@@ -201,6 +201,30 @@ public class AdResponseParserVast extends AdResponseParserBase {
         return result;
     }
 
+    /**
+     * Returns true if this response has no {@code <Ad>} element, a no-ad response (VAST 4.3, section 2.3.6.4).
+     * Only this response is checked, not the responses it wraps.
+     */
+    public boolean hasNoAds() {
+        return vast.getAds() == null || vast.getAds().isEmpty();
+    }
+
+    /**
+     * Returns the {@code <VAST>}-level {@code <Error>} URIs of this response and of every response it wraps.
+     * They report a response without ads.
+     */
+    public List<String> getNoAdsErrorUrls() {
+        List<String> urls = new ArrayList<>();
+        if (vast.getError() != null && Utils.isNotBlank(vast.getError().getValue())) {
+            urls.add(vast.getError().getValue());
+        }
+        if (wrappedVASTXml != null) {
+            urls.addAll(wrappedVASTXml.getNoAdsErrorUrls());
+        }
+
+        return urls;
+    }
+
     public List<String> getImpressionTrackerUrl() {
         List<String> urls = new ArrayList<>();
         if (wrappedVASTXml != null && wrappedVASTXml.getImpressionTrackerUrl() != null) {
