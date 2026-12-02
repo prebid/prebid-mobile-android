@@ -28,7 +28,7 @@ public class VAST extends VASTParserBase {
 	private final static String VAST_ERROR = "Error";
 	private final static String VAST_AD = "Ad";
 
-	private Error error;
+	private final ArrayList<Error> errors = new ArrayList<>();
 	private ArrayList<Ad> ads;
 
 	private String version;
@@ -49,7 +49,7 @@ public class VAST extends VASTParserBase {
 			if (name != null && name.equals(VAST_ERROR))
 			{
 				p.require(XmlPullParser.START_TAG, null, VAST_ERROR);
-				error = new Error(p);
+				errors.add(new Error(p));
 				p.require(XmlPullParser.END_TAG, null, VAST_ERROR);
 			}
 			else if (name != null && name.equals(VAST_AD))
@@ -70,9 +70,20 @@ public class VAST extends VASTParserBase {
 		}
 	}
 
-    public Error getError() {
-		return error;
-    }
+	/**
+	 * @return the last {@code <Error>} element, or null. VAST 4.3 allows several, see {@link #getErrors()}.
+	 */
+	public Error getError() {
+		return errors.isEmpty() ? null : errors.get(errors.size() - 1);
+	}
+
+	/**
+	 * @return every {@code <VAST>}-level {@code <Error>} element, in document order. VAST 4.3, section 3.2
+	 * allows more than one.
+	 */
+	public ArrayList<Error> getErrors() {
+		return errors;
+	}
 
     public ArrayList<Ad> getAds() {
 		return ads;
