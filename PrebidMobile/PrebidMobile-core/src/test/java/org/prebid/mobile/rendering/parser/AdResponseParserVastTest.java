@@ -781,6 +781,78 @@ public class AdResponseParserVastTest {
         assertTrue(rootWrapper.getErrorUrls(rootWrapper, 0).isEmpty());
     }
 
+    // VAST 4.3, section 3.2 allows several <VAST>-level Errors. getError() keeps returning the last one.
+    @Test
+    public void vastLevelErrors_keepsEveryError() throws Exception {
+        AdResponseParserVast parser = new AdResponseParserVast("<VAST version=\"4.3\">"
+                + "<Error><![CDATA[https://example.com/noad/a]]></Error>"
+                + "<Error></Error>"
+                + "<Error><![CDATA[https://example.com/noad/b]]></Error>"
+                + "</VAST>");
+
+        assertEquals(3, parser.getVast().getErrors().size());
+        assertEquals("https://example.com/noad/b", parser.getVast().getError().getValue());
+        assertEquals(Arrays.asList("https://example.com/noad/a", "https://example.com/noad/b"), parser.getNoAdsErrorUrls());
+    }
+
+    @Test
+    public void canFallBackOnNoAd_needsFallbackWrapperAndInLineAd() throws Exception {
+        String inlineAd = "<Ad id=\"inline\"><InLine><AdSystem>test</AdSystem><AdTitle>test</AdTitle></InLine></Ad>";
+        assertTrue(new AdResponseParserVast(fallbackVast(" fallbackOnNoAd=\"true\"", inlineAd)).canFallBackOnNoAd());
+        assertTrue(new AdResponseParserVast(fallbackVast(" fallbackOnNoAd=\" TRUE \"", inlineAd)).canFallBackOnNoAd());
+        assertTrue(new AdResponseParserVast(fallbackVast(" fallbackOnNoAd=\"1\"", inlineAd)).canFallBackOnNoAd());
+        assertFalse(new AdResponseParserVast(fallbackVast(" fallbackOnNoAd=\"false\"", inlineAd)).canFallBackOnNoAd());
+        assertFalse(new AdResponseParserVast(fallbackVast(" fallbackOnNoAd=\"0\"", inlineAd)).canFallBackOnNoAd());
+        assertFalse(new AdResponseParserVast(fallbackVast("", inlineAd)).canFallBackOnNoAd());
+        // No InLine ad to play instead
+        assertFalse(new AdResponseParserVast(fallbackVast(" fallbackOnNoAd=\"true\"", "")).canFallBackOnNoAd());
+        // No Wrapper
+        assertFalse(new AdResponseParserVast(inlineVast("")).canFallBackOnNoAd());
+    }
+
+    // After a fallback, the response still has its Wrapper ad, so the ad to play has to be the InLine one,
+    // even when it has no playable Linear: its Error URIs then get 403, see CreativeModelsMakerVast.
+    @Test
+    public void getPlayableAdIndex_noPlayableLinear_returnsFirstInLineAd() throws Exception {
+        String inlineAd = "<Ad id=\"inline\"><InLine><AdSystem>test</AdSystem><AdTitle>test</AdTitle></InLine></Ad>";
+        assertEquals(1, new AdResponseParserVast(fallbackVast(" fallbackOnNoAd=\"true\"", inlineAd)).getPlayableAdIndex());
+        assertEquals(0, new AdResponseParserVast(wrapperVast("")).getPlayableAdIndex());
+        assertEquals(0, new AdResponseParserVast(inlineVast("")).getPlayableAdIndex());
+    }
+
+    // Wrapper limit: the Error URIs of the followed Wrapper of every response, the last one included,
+    // without the <VAST>-level ones.
+    @Test
+    public void getWrapperChainErrorUrls_returnsWrapperErrorsOnly() throws Exception {
+        AdResponseParserVast root = new AdResponseParserVast(wrapperVast(
+                "<Error><![CDATA[https://example.com/error/wrapper1]]></Error>"
+        ).replace("<Ad id", "<Error><![CDATA[https://example.com/noad/root]]></Error><Ad id"));
+        AdResponseParserVast last = new AdResponseParserVast(wrapperVast(
+                "<Error><![CDATA[https://example.com/error/wrapper2a]]></Error>"
+                + "<Error> </Error>"
+                + "<Error><![CDATA[https://example.com/error/wrapper2b]]></Error>"
+        ));
+        root.setWrapper(last);
+
+        assertEquals(
+                Arrays.asList(
+                        "https://example.com/error/wrapper1",
+                        "https://example.com/error/wrapper2a",
+                        "https://example.com/error/wrapper2b"
+                ),
+                root.getWrapperChainErrorUrls()
+        );
+    }
+
+    private static String fallbackVast(String fallbackOnNoAd, String otherAds) {
+        return "<VAST version=\"4.3\"><Ad id=\"wrapper\"><Wrapper" + fallbackOnNoAd + ">"
+               + "<AdSystem>test</AdSystem>"
+               + "<VASTAdTagURI><![CDATA[https://example.com/vast.xml]]></VASTAdTagURI>"
+               + "</Wrapper></Ad>"
+               + otherAds
+               + "</VAST>";
+    }
+
     private static String wrapperVast(String errorElements) {
         return "<VAST version=\"4.0\"><Ad id=\"wrapper\"><Wrapper>"
                + "<AdSystem>test</AdSystem>"
