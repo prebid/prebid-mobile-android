@@ -181,14 +181,6 @@ public class VastParserExtractorTest {
         verify(mockAsyncVastLoader).cancelTask();
     }
 
-    @Test
-    public void replaceErrorCodeMacro() {
-        assertEquals("http://e?code=303", VastParserExtractor.replaceErrorCodeMacro("http://e?code=[ERRORCODE]", "303"));
-        assertEquals("http://e?a=303&b=303", VastParserExtractor.replaceErrorCodeMacro("http://e?a=%5BERRORCODE%5D&b=%5berrorcode%5d", "303"));
-        assertEquals("http://e?code=[errorcode]", VastParserExtractor.replaceErrorCodeMacro("http://e?code=[errorcode]", "303"));
-        assertEquals("http://e?ts=[TIMESTAMP]", VastParserExtractor.replaceErrorCodeMacro("http://e?ts=[TIMESTAMP]", "303"));
-    }
-
     private static String noAdsVast(String errorUrl) {
         return "<VAST version=\"3.0\"><Error><![CDATA[" + errorUrl + "]]></Error></VAST>";
     }

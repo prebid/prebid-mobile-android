@@ -41,10 +41,6 @@ public class VastParserExtractor {
 
     static final String NO_ADS_MESSAGE = "VAST response has no ads";
 
-    // VAST 4.3, section 2.3.6.4: the [ERRORCODE] macro in the Error URI of a no-ad response
-    // is replaced with 303, "No VAST response after one or more Wrappers".
-    private static final String NO_ADS_ERROR_CODE = "303";
-
     private final AsyncVastLoader asyncVastLoader = new AsyncVastLoader();
     @NonNull private final VastParserExtractor.Listener listener;
 
@@ -125,10 +121,12 @@ public class VastParserExtractor {
         latestVastWrapperParser = adResponseParserVast;
 
         // A response without ads, either the initial one or one after wrappers, ends the load.
-        // Report it to the <VAST>-level Error URI of every response in the chain.
+        // Report it to the <VAST>-level Error URI of every response in the chain, with the [ERRORCODE]
+        // macro replaced with 303 as VAST 4.3, section 2.3.6.4 asks for a no-ad response.
         if (latestVastWrapperParser.hasNoAds()) {
             for (String errorUrl : rootVastParser.getNoAdsErrorUrls()) {
-                TrackingManager.getInstance().fireEventTrackingURL(replaceErrorCodeMacro(errorUrl, NO_ADS_ERROR_CODE));
+                TrackingManager.getInstance().fireEventTrackingURL(
+                        VASTErrorCodes.NO_AD_IN_WRAPPER_ERROR.replaceErrorCodeMacro(errorUrl));
             }
 
             final AdException adException = new AdException(AdException.INTERNAL_ERROR, NO_ADS_MESSAGE);
@@ -156,13 +154,6 @@ public class VastParserExtractor {
             final AdResponseParserBase[] parserArray = {rootVastParser, latestVastWrapperParser};
             listener.onResult(new VastExtractorResult(parserArray));
         }
-    }
-
-    // The ad server expects the player to fill in the macro. The percent-encoded form is replaced too,
-    // for servers that encode the whole URI.
-    @VisibleForTesting
-    static String replaceErrorCodeMacro(String url, String errorCode) {
-        return url.replace("[ERRORCODE]", errorCode).replaceAll("(?i)%5BERRORCODE%5D", errorCode);
     }
 
     private void failedToLoadAd(String msg) {

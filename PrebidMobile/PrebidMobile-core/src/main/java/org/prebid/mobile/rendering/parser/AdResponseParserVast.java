@@ -201,6 +201,10 @@ public class AdResponseParserVast extends AdResponseParserBase {
         return result;
     }
 
+    /**
+     * Returns true if this response has no {@code <Ad>} element, a no-ad response (VAST 4.3, section 2.3.6.4).
+     * Only this response is checked, not the responses it wraps.
+     */
     public boolean hasNoAds() {
         return vast.getAds() == null || vast.getAds().isEmpty();
     }
