@@ -484,7 +484,62 @@ public class CreativeModelsMakerVastTest {
 
         HashMap<VideoAdEvent.Event, ArrayList<String>> videoEventUrls = videoModel.getVideoEventUrls();
         assertEquals(Arrays.asList("https://example.com/skip"), videoEventUrls.get(VideoAdEvent.Event.AD_SKIP));
-        assertEquals(Arrays.asList("https://example.com/closeLinear"), videoEventUrls.get(VideoAdEvent.Event.AD_CLOSELINEAR));
+        // VAST 3.0 lists close for Linear creatives next to closeLinear, so both are requested.
+        assertEquals(
+                Arrays.asList("https://example.com/closeLinear", "https://example.com/close"),
+                videoEventUrls.get(VideoAdEvent.Event.AD_CLOSELINEAR)
+        );
+    }
+
+    @Test
+    public void testMakeModels_urlUnderCloseAndCloseLinearIsRequestedOnce() throws Exception {
+        VideoCreativeModel videoModel = makeVideoModel(trackedLinear(null, "00:00:20", null,
+                tracking("close", null, "https://example.com/close")
+                + tracking("closeLinear", null, "https://example.com/close")));
+
+        assertEquals(
+                Arrays.asList("https://example.com/close"),
+                videoModel.getVideoEventUrls().get(VideoAdEvent.Event.AD_CLOSELINEAR)
+        );
+    }
+
+    // The URLs of the Wrapper, then those of the InLine ad it led to.
+    @Test
+    public void testMakeModels_skipAndCloseLinearTrackersOfWrapperAndInlineAd() throws Exception {
+        String wrapperXml = vast(wrapperAdWithLinear("w",
+                tracking("skip", null, "https://example.com/skip/wrapper")
+                + tracking("closeLinear", null, "https://example.com/closeLinear/wrapper"),
+                null));
+        String inlineXml = vast(inlineAd("1", trackedLinear(null, "00:00:20", null,
+                tracking("skip", null, "https://example.com/skip/inline")
+                + tracking("closeLinear", null, "https://example.com/closeLinear/inline"))));
+        AdResponseParserVast rootParser = new AdResponseParserVast(wrapperXml);
+        AdResponseParserVast latestParser = new AdResponseParserVast(inlineXml);
+        rootParser.setWrapper(latestParser);
+
+        VideoCreativeModel videoModel = (VideoCreativeModel) makeModels(rootParser, latestParser).creativeModels.get(0);
+
+        HashMap<VideoAdEvent.Event, ArrayList<String>> videoEventUrls = videoModel.getVideoEventUrls();
+        assertEquals(
+                Arrays.asList("https://example.com/skip/wrapper", "https://example.com/skip/inline"),
+                videoEventUrls.get(VideoAdEvent.Event.AD_SKIP)
+        );
+        assertEquals(
+                Arrays.asList("https://example.com/closeLinear/wrapper", "https://example.com/closeLinear/inline"),
+                videoEventUrls.get(VideoAdEvent.Event.AD_CLOSELINEAR)
+        );
+    }
+
+    // VAST 4.3, section 3.14.3: a percentage of an unknown duration may be ignored. It was 0 ms.
+    @Test
+    public void testMakeModels_percentagesOfZeroDuration() throws Exception {
+        VideoCreativeModel videoModel = makeVideoModel(trackedLinear("25%", "00:00:00", null,
+                tracking("progress", "50%", "https://example.com/progress/half")
+                + tracking("progress", "00:00:00", "https://example.com/progress/start")));
+
+        assertEquals(-1, videoModel.getSkipOffset());
+        assertEquals(1, videoModel.getProgressTrackers().size());
+        assertEquals("https://example.com/progress/start", videoModel.getProgressTrackers().get(0).getUrl());
     }
 
     // VAST 2.0 has no closeLinear: it reports the close of a Linear creative as close.

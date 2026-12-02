@@ -69,15 +69,15 @@ public final class VastTimeOffset {
     }
 
     /**
-     * @param durationMillis the duration of the creative, negative when unknown
+     * @param durationMillis the duration of the creative, 0 or less when unknown
      * @return the offset in milliseconds from the start of the creative, or -1 for a percentage of an unknown
-     * duration
+     * duration, which VAST 4.3, section 3.14.3, lets the player ignore
      */
     public long toMillis(long durationMillis) {
         if (!isPercentage) {
             return millis;
         }
-        if (durationMillis < 0) {
+        if (durationMillis <= 0) {
             return -1;
         }
         return Math.round(durationMillis * percentage / 100);

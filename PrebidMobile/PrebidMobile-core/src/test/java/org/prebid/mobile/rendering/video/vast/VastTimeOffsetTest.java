@@ -60,6 +60,8 @@ public class VastTimeOffsetTest {
     @Test
     public void percentageOfUnknownDuration() {
         assertEquals(-1, VastTimeOffset.parse("25%").toMillis(-1));
+        assertEquals(-1, VastTimeOffset.parse("25%").toMillis(0));
+        assertEquals(5_000, VastTimeOffset.parse("00:00:05").toMillis(0));
     }
 
     @Test
