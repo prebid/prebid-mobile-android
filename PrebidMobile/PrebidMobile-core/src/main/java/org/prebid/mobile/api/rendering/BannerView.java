@@ -31,6 +31,7 @@ import androidx.annotation.VisibleForTesting;
 import org.prebid.mobile.AdSize;
 import org.prebid.mobile.LogUtil;
 import org.prebid.mobile.PrebidMobile;
+import org.prebid.mobile.VideoParameters;
 import org.prebid.mobile.api.data.AdFormat;
 import org.prebid.mobile.api.data.AdUnitFormat;
 import org.prebid.mobile.api.data.VideoPlacementType;
@@ -472,6 +473,30 @@ public class BannerView extends FrameLayout {
     @NonNull
     public EnumSet<AdUnitFormat> getAdUnitFormats() {
         return adUnitConfig.getAdUnitFormats();
+    }
+
+    /**
+     * Sets the {@link VideoParameters} for the video imp of this {@link BannerView}. Applies
+     * whenever the ad unit requests video: a video-only {@code BannerView}
+     * ({@code setAdUnitFormats(EnumSet.of(VIDEO))} or {@link #setVideoPlacementType}) or a
+     * multiformat one (see {@link #setAdUnitFormats(EnumSet)}).
+     * <p>
+     * The fields you set override the SDK video defaults; the fields you leave unset keep them.
+     *
+     * @param videoParameters the video parameters to apply to the request, or null to use only
+     *                        the SDK defaults
+     */
+    public void setVideoParameters(@Nullable VideoParameters videoParameters) {
+        adUnitConfig.setVideoParameters(videoParameters);
+    }
+
+    /**
+     * @return the {@link VideoParameters} set with {@link #setVideoParameters(VideoParameters)},
+     * or null if none were set
+     */
+    @Nullable
+    public VideoParameters getVideoParameters() {
+        return adUnitConfig.getVideoParameters();
     }
 
     /**
