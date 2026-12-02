@@ -28,6 +28,7 @@ import org.prebid.mobile.rendering.video.VideoAdEvent;
 import org.prebid.mobile.rendering.video.vast.AdVerifications;
 import org.prebid.mobile.rendering.video.vast.Verification;
 import org.prebid.mobile.test.utils.WhiteBox;
+import org.prebid.mobile.testutils.RecordingLogger;
 import com.iab.omid.library.prebidorg.adsession.VerificationScriptResource;
 
 import org.junit.After;
@@ -50,26 +51,13 @@ public class OmAdSessionManagerTest {
     private static final String SCRIPT_URL = "https://verification.example.com/omid.js";
     private static final String OTHER_SCRIPT_URL = "https://other.example.com/omid.js";
 
-    private final List<LogEntry> logs = new ArrayList<>();
-    private int previousLogLevel;
+    private RecordingLogger logger;
 
     private OmAdSessionManager omAdSessionManager;
 
     @Before
     public void setUp() throws Exception {
-        previousLogLevel = LogUtil.getLogLevel();
-        LogUtil.setLogLevel(LogUtil.VERBOSE);
-        LogUtil.setLogger(new LogUtil.PrebidLogger() {
-            @Override
-            public void println(int messagePriority, String tag, String message) {
-                logs.add(new LogEntry(messagePriority, message));
-            }
-
-            @Override
-            public void e(String tag, String message, Throwable throwable) {
-                logs.add(new LogEntry(LogUtil.ERROR, message));
-            }
-        });
+        logger = new RecordingLogger(LogUtil.VERBOSE).install();
 
         // createNewInstance() requires an activated OM SDK; the paths under test do not use the JS library.
         Constructor<OmAdSessionManager> constructor =
@@ -80,18 +68,7 @@ public class OmAdSessionManagerTest {
 
     @After
     public void tearDown() {
-        LogUtil.setLogLevel(previousLogLevel);
-        LogUtil.setLogger(new LogUtil.PrebidLogger() {
-            @Override
-            public void println(int messagePriority, String tag, String message) {
-                android.util.Log.println(messagePriority, tag, message);
-            }
-
-            @Override
-            public void e(String tag, String message, Throwable throwable) {
-                android.util.Log.e(tag, message, throwable);
-            }
-        });
+        logger.uninstall();
     }
 
     // region createVerificationScriptResources
@@ -217,7 +194,6 @@ public class OmAdSessionManagerTest {
     @Test
     public void omEventsAfterSkippedMeasurement_logDebugNotError() {
         omAdSessionManager.initVideoAdSession(null, null);
-        logs.clear();
 
         omAdSessionManager.startAdSession();
         omAdSessionManager.nonSkippableStandaloneVideoAdLoaded(true);
@@ -260,6 +236,23 @@ public class OmAdSessionManagerTest {
         assertFalse(isMeasurementSkipped());
     }
 
+    @Test
+    public void initWebAdSessionManager_afterSkippedVideo_resetsSkipFlag() throws Exception {
+        omAdSessionManager.initVideoAdSession(null, null);
+        assertTrue(isMeasurementSkipped());
+
+        try {
+            omAdSessionManager.initWebAdSessionManager(null, null);
+        }
+        catch (RuntimeException ignored) {
+            // Session creation itself needs an activated OM SDK, which unit tests do not have.
+        }
+        omAdSessionManager.registerImpression();
+
+        assertFalse(isMeasurementSkipped());
+        assertEquals(1, countLogs(LogUtil.ERROR, "Failed to registerImpression"));
+    }
+
     // endregion
 
     private Verification verification(String vendor, String jsResource, String parameters) {
@@ -289,8 +282,8 @@ public class OmAdSessionManagerTest {
 
     private int countLogs(int priority, String messagePart) {
         int count = 0;
-        for (LogEntry entry : logs) {
-            if (entry.priority == priority && entry.message.contains(messagePart)) {
+        for (String message : logger.getMessages(priority)) {
+            if (message.contains(messagePart)) {
                 count++;
             }
         }
@@ -298,19 +291,7 @@ public class OmAdSessionManagerTest {
     }
 
     private void assertNoErrors() {
-        for (LogEntry entry : logs) {
-            assertFalse("Unexpected error log: " + entry.message, entry.priority >= LogUtil.ERROR);
-        }
-    }
-
-    private static class LogEntry {
-
-        final int priority;
-        final String message;
-
-        LogEntry(int priority, String message) {
-            this.priority = priority;
-            this.message = message;
-        }
+        assertEquals(new ArrayList<String>(), logger.getMessages(LogUtil.ERROR));
+        assertEquals(new ArrayList<String>(), logger.getMessages(LogUtil.ASSERT));
     }
 }

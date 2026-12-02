@@ -115,6 +115,7 @@ public class OmAdSessionManager {
     }
 
     public void initWebAdSessionManager(WebView adView, String contentUrl) {
+        measurementSkipped = false;
         AdSessionConfiguration adSessionConfiguration = createAdSessionConfiguration(CreativeType.HTML_DISPLAY,
                                                                                      ImpressionType.ONE_PIXEL,
                                                                                      Owner.NATIVE,
