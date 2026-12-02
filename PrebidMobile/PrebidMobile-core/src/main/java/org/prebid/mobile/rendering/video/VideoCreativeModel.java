@@ -25,7 +25,9 @@ import org.prebid.mobile.rendering.video.vast.AdVerifications;
 import org.prebid.mobile.rendering.video.vast.VASTErrorCodes;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.List;
 
 public class VideoCreativeModel extends CreativeModel {
 
@@ -44,6 +46,10 @@ public class VideoCreativeModel extends CreativeModel {
     private AdVerifications adVerifications;
 
     private boolean vastErrorTracked;
+
+    // The VAST progress trackers, ordered by offset, and how many of them were requested.
+    private List<ProgressTracker> progressTrackers = Collections.emptyList();
+    private int requestedProgressTrackerCount;
 
     public VideoCreativeModel(
             TrackingManager trackingManager,
@@ -100,6 +106,35 @@ public class VideoCreativeModel extends CreativeModel {
         trackingManager.fireEventTrackingURLs(errorUrls);
 
         LogUtil.debug(TAG, "VAST error " + errorCode.getCode() + " was tracked with urls: " + errorUrls);
+    }
+
+    /**
+     * Requests the VAST {@code progress} URLs whose offset the creative has played up to, each one once, also when
+     * the video is played again.
+     */
+    public void trackVastProgress(long playedMillis) {
+        ArrayList<String> urls = new ArrayList<>();
+        while (requestedProgressTrackerCount < progressTrackers.size()
+                && progressTrackers.get(requestedProgressTrackerCount).getOffsetMillis() <= playedMillis) {
+            urls.add(progressTrackers.get(requestedProgressTrackerCount).getUrl());
+            requestedProgressTrackerCount++;
+        }
+        if (!urls.isEmpty()) {
+            trackingManager.fireEventTrackingURLs(urls);
+            LogUtil.debug(TAG, "VAST progress was tracked at " + playedMillis + " ms with urls: " + urls);
+        }
+    }
+
+    /**
+     * @param progressTrackers the VAST {@code progress} trackers, ordered by offset
+     */
+    public void setProgressTrackers(List<ProgressTracker> progressTrackers) {
+        this.progressTrackers = new ArrayList<>(progressTrackers);
+        requestedProgressTrackerCount = 0;
+    }
+
+    public List<ProgressTracker> getProgressTrackers() {
+        return Collections.unmodifiableList(progressTrackers);
     }
 
     public void trackPlayerStateChange(InternalPlayerState changedPlayerState) {
@@ -164,5 +199,27 @@ public class VideoCreativeModel extends CreativeModel {
 
     public void setAdVerifications(AdVerifications adVerifications) {
         this.adVerifications = adVerifications;
+    }
+
+    /**
+     * A VAST {@code progress} tracking URL with its offset in milliseconds from the start of the creative.
+     */
+    public static final class ProgressTracker {
+
+        private final long offsetMillis;
+        private final String url;
+
+        public ProgressTracker(long offsetMillis, String url) {
+            this.offsetMillis = offsetMillis;
+            this.url = url;
+        }
+
+        public long getOffsetMillis() {
+            return offsetMillis;
+        }
+
+        public String getUrl() {
+            return url;
+        }
     }
 }

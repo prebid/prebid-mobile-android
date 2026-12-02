@@ -48,6 +48,7 @@ import org.robolectric.RobolectricTestRunner;
 import org.robolectric.annotation.Config;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 import static org.junit.Assert.*;
@@ -291,6 +292,27 @@ public class AdViewManagerTest {
 
         adViewManager.creativeInterstitialDidClose(mockCreative);
         verify(mockAdViewListener).creativeInterstitialClosed();
+    }
+
+    // VAST 4.3, section 3.13: the close of an end card is reported as the close of the Linear creative.
+    @Test
+    public void creativeInterstitialDidClose_endCard_tracksCloseLinearOfTheVideo() throws IllegalAccessException {
+        AbstractCreative mockEndCard = mock(AbstractCreative.class);
+        when(mockEndCard.isDisplay()).thenReturn(true);
+        when(mockEndCard.isEndCard()).thenReturn(true);
+        AbstractCreative mockVideoCreative = mock(AbstractCreative.class);
+        CreativeFactory mockVideoFactory = mock(CreativeFactory.class);
+        when(mockVideoFactory.getCreative()).thenReturn(mockVideoCreative);
+        Transaction transaction = mock(Transaction.class);
+        when(transaction.getCreativeFactories()).thenReturn(new ArrayList<>(Collections.singletonList(mockVideoFactory)));
+        TransactionManager mockTransactionManager = mock(TransactionManager.class);
+        when(mockTransactionManager.getCurrentTransaction()).thenReturn(transaction);
+        WhiteBox.field(AdViewManager.class, "transactionManager").set(adViewManager, mockTransactionManager);
+
+        adViewManager.creativeInterstitialDidClose(mockEndCard);
+
+        verify(mockVideoCreative).trackVideoEvent(VideoAdEvent.Event.AD_CLOSELINEAR);
+        verify(mockVideoCreative, never()).trackVideoEvent(VideoAdEvent.Event.AD_CLOSE);
     }
 
     @Test
