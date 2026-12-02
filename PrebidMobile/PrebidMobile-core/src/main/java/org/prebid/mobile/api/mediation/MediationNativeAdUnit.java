@@ -79,6 +79,13 @@ public class MediationNativeAdUnit {
         nativeAdUnit.addAsset(asset);
     }
 
+    /**
+     * Adds an event tracker to the native request.
+     * <p>
+     * For in-app native ads ({@link org.prebid.mobile.PrebidNativeAd}) the SDK fires only
+     * image-pixel impression trackers, so request
+     * {@link NativeEventTracker.EVENT_TRACKING_METHOD#IMAGE} only. See {@link NativeEventTracker}.
+     */
     public void addEventTracker(NativeEventTracker tracker) {
         nativeAdUnit.addEventTracker(tracker);
     }
