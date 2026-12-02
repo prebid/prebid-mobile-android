@@ -57,8 +57,6 @@ public class VideoCreative extends VideoCreativeProtocol
 
     private String preloadedVideoFilePath;
 
-    // The video was played to the end or skipped.
-    private boolean playbackFinished;
     private boolean closeLinearTracked;
 
     public VideoCreative(Context context,
@@ -113,7 +111,6 @@ public class VideoCreative extends VideoCreativeProtocol
     @Override
     public void skip() {
         LogUtil.debug(TAG, "Track 'skip' event");
-        playbackFinished = true;
         model.trackVideoEvent(VideoAdEvent.Event.AD_SKIP);
         // Send it to AdView
         getCreativeViewListener().creativeDidComplete(this);
@@ -302,11 +299,10 @@ public class VideoCreative extends VideoCreativeProtocol
 
     @Override
     public void onVideoInterstitialClosed() {
-        // When the video of an ad with an end card ends or is skipped, the SDK closes it to show the end card,
-        // and the end card's close comes here too. Only a close of the video by the viewer is a closeLinear.
-        if (!closeLinearTracked && !(playbackFinished && model.hasEndCard())) {
-            closeLinearTracked = true;
-            model.trackVideoEvent(VideoAdEvent.Event.AD_CLOSELINEAR);
+        // The viewer closed the ad. With an end card, the video closes to show the end card, and the close of the
+        // end card is the close of the ad, which AdViewManager.creativeInterstitialDidClose tracks.
+        if (!model.hasEndCard()) {
+            trackVideoEvent(VideoAdEvent.Event.AD_CLOSELINEAR);
         }
 
         if (videoCreativeView != null) {
@@ -323,6 +319,13 @@ public class VideoCreative extends VideoCreativeProtocol
 
     @Override
     public void trackVideoEvent(VideoAdEvent.Event event) {
+        // The viewer closes an ad once: its video, or the end card that follows it.
+        if (event == VideoAdEvent.Event.AD_CLOSELINEAR) {
+            if (closeLinearTracked) {
+                return;
+            }
+            closeLinearTracked = true;
+        }
         model.trackVideoEvent(event);
     }
 
@@ -400,11 +403,10 @@ public class VideoCreative extends VideoCreativeProtocol
 
     protected void complete() {
         LogUtil.debug(TAG, "Track 'complete' event");
-        playbackFinished = true;
 
-        // The whole creative played, so every progress offset within its duration was reached,
-        // also one that the last progress update came too early for.
-        model.trackVastProgress(model.getMediaDuration());
+        // A progress offset within the time the video played was reached, also one that the last progress update
+        // came too early for.
+        model.trackVastProgress(getPlayedMillisAtCompletion());
         model.trackVideoEvent(VideoAdEvent.Event.AD_COMPLETE);
 
         if (videoCreativeView != null) {
@@ -413,6 +415,20 @@ public class VideoCreative extends VideoCreativeProtocol
 
         // Send it to AdView
         getCreativeViewListener().creativeDidComplete(this);
+    }
+
+    /**
+     * @return the time the video played when it completed: to the end of the media, or to the VAST duration when the
+     * media is longer; -1 when the media duration is not known
+     */
+    private long getPlayedMillisAtCompletion() {
+        VideoPlayerView videoPlayerView = videoCreativeView != null ? videoCreativeView.getVideoPlayerView() : null;
+        long mediaDurationMillis = videoPlayerView != null ? videoPlayerView.getDuration() : -1;
+        if (mediaDurationMillis <= 0) {
+            return -1;
+        }
+        long vastDurationMillis = model.getMediaDuration();
+        return vastDurationMillis > 0 ? Math.min(mediaDurationMillis, vastDurationMillis) : mediaDurationMillis;
     }
 
     protected void showCallToAction() {

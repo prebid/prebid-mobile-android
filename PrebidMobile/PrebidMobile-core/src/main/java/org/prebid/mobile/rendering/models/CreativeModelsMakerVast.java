@@ -159,15 +159,16 @@ public class CreativeModelsMakerVast extends CreativeModelsMaker {
             for (VideoAdEvent.Event videoEvent : VideoAdEvent.Event.values()) {
                 videoModel.getVideoEventUrls().put(videoEvent, rootVastParser.getTrackingByType(videoEvent));
             }
-            // VAST 3.0 and later report the close of a Linear creative as closeLinear. VAST 2.0 had only close,
-            // which stays the closeLinear tracker of an ad without one.
-            ArrayList<String> closeLinearUrls = videoModel.getVideoEventUrls().get(VideoAdEvent.Event.AD_CLOSELINEAR);
-            if (closeLinearUrls == null || closeLinearUrls.isEmpty()) {
-                videoModel.getVideoEventUrls().put(
-                        VideoAdEvent.Event.AD_CLOSELINEAR,
-                        videoModel.getVideoEventUrls().get(VideoAdEvent.Event.AD_CLOSE)
-                );
-            }
+            // VAST 3.0 and later report the close of a Linear creative as closeLinear. VAST 2.0 had only close, and
+            // VAST 3.0 still lists it for Linear creatives, so a VAST 3.0 ad may have both. Both are requested,
+            // a URL listed under both once.
+            videoModel.getVideoEventUrls().put(
+                    VideoAdEvent.Event.AD_CLOSELINEAR,
+                    getCloseLinearUrls(
+                            videoModel.getVideoEventUrls().get(VideoAdEvent.Event.AD_CLOSELINEAR),
+                            videoModel.getVideoEventUrls().get(VideoAdEvent.Event.AD_CLOSE)
+                    )
+            );
             videoModel.setProgressTrackers(getProgressTrackers(rootVastParser.getTrackings(), videoDurationMillis));
 
             //put impression urls into element
@@ -270,6 +271,21 @@ public class CreativeModelsMakerVast extends CreativeModelsMaker {
 
     private void notifyErrorListener(String msg) {
         listener.onFailedToLoadAd(new AdException(AdException.INTERNAL_ERROR, msg), adLoaderIdentifier);
+    }
+
+    static ArrayList<String> getCloseLinearUrls(List<String> closeLinearUrls, List<String> closeUrls) {
+        ArrayList<String> urls = new ArrayList<>();
+        if (closeLinearUrls != null) {
+            urls.addAll(closeLinearUrls);
+        }
+        if (closeUrls != null) {
+            for (String url : closeUrls) {
+                if (!urls.contains(url)) {
+                    urls.add(url);
+                }
+            }
+        }
+        return urls;
     }
 
     /**
