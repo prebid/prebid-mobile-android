@@ -506,21 +506,30 @@ public class AdResponseParserVast extends AdResponseParserBase {
         Set<String> seen = new HashSet<>();
 
         for (AdResponseParserVast parser = parserVast; parser != null; parser = parser.wrappedVASTXml) {
-            AdVerifications adVerifications = getOwnAdVerifications(parser, index);
+            AdVerifications adVerifications = getOwnAdVerifications(parser, getAdIndex(parser, index));
             if (adVerifications == null || adVerifications.getVerifications() == null) {
                 continue;
             }
             for (Verification verification : adVerifications.getVerifications()) {
                 // The same script is often repeated along the chain; running it twice would double count.
-                String key = verification.getVendor() + '|' + verification.getJsResource()
-                             + '|' + verification.getVerificationParameters();
-                if (seen.add(key)) {
+                if (seen.add(getVerificationKey(verification))) {
                     merged.add(verification);
                 }
             }
         }
 
         return merged.isEmpty() ? null : new AdVerifications(merged);
+    }
+
+    // Matches what OM SDK gets: without a vendor or parameters, the script is loaded by its URL only.
+    private static String getVerificationKey(Verification verification) {
+        String url = verification.getJsResource();
+        String vendor = verification.getVendor();
+        String params = verification.getVerificationParameters();
+        if (TextUtils.isEmpty(vendor) || TextUtils.isEmpty(params)) {
+            return url;
+        }
+        return url + '|' + vendor + '|' + params;
     }
 
     private static AdVerifications getOwnAdVerifications(AdResponseParserVast parserVast, int index) {

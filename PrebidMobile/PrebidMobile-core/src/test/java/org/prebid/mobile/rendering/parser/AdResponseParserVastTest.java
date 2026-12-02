@@ -1025,6 +1025,41 @@ public class AdResponseParserVastTest {
     }
 
     @Test
+    public void testGetAdVerificationSkipsDuplicatesLoadedWithoutParameters() throws Exception {
+        String url = "https://vendor.example.com/omid.js";
+        String script = "<JavaScriptResource apiFramework=\"omid\"><![CDATA[" + url + "]]></JavaScriptResource>";
+        AdResponseParserVastHelper root = wrapperParser("<AdVerifications>"
+                                                        + "<Verification vendor=\"dv\">" + script + "</Verification>"
+                                                        + "</AdVerifications>");
+        AdResponseParserVastHelper middle = wrapperParser("<AdVerifications>"
+                                                          + "<Verification vendor=\"dv\">" + script
+                                                          + "<VerificationParameters/></Verification>"
+                                                          + "</AdVerifications>");
+        AdResponseParserVastHelper inline = inlineParser("<AdVerifications>"
+                                                         + "<Verification>" + script + "</Verification>"
+                                                         + "</AdVerifications>");
+        root.setWrapper(middle);
+        middle.setWrapper(inline);
+
+        ArrayList<Verification> verifications = root.getAdVerification(root, 0).getVerifications();
+
+        assertEquals(1, verifications.size());
+        assertEquals(url, verifications.get(0).getJsResource());
+    }
+
+    @Test
+    public void testGetAdVerificationKeepsSameScriptWithDifferentParameters() throws Exception {
+        AdResponseParserVastHelper root = wrapperParser(verificationXml("vendorA", "https://vendor.example.com/omid.js"));
+        root.setWrapper(inlineParser(verificationXml("vendorB", "https://vendor.example.com/omid.js")));
+
+        ArrayList<Verification> verifications = root.getAdVerification(root, 0).getVerifications();
+
+        assertEquals(2, verifications.size());
+        assertEquals("vendorA", verifications.get(0).getVendor());
+        assertEquals("vendorB", verifications.get(1).getVendor());
+    }
+
+    @Test
     public void testGetAdVerificationInlineExtensionOnly() throws Exception {
         AdResponseParserVastHelper vast = new AdResponseParserVastHelper(ResourceUtils.convertResourceToString(ADVERIFICATIONS_IN_EXTENSIONS));
 

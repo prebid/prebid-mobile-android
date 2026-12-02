@@ -393,6 +393,42 @@ public class CreativeModelsMakerVastTest {
         assertEquals(Arrays.asList("https://example.com/error/1", "https://example.com/error/w"), videoEventUrls.get(VideoAdEvent.Event.AD_ERROR));
     }
 
+    @Test
+    public void testMakeModels_wrapperAndInlineVerifications() throws Exception {
+        AdResponseParserVast rootParser = new AdResponseParserVast(vast(wrapperAd("w")));
+        AdResponseParserVast latestParser = new AdResponseParserVast(vast(
+                inlineAd("1", linear("mp4", "video/mp4", "00:00:15", 640, 480))
+        ));
+        rootParser.setWrapper(latestParser);
+
+        CreativeModelsMaker.Result result = makeModels(rootParser, latestParser);
+
+        VideoCreativeModel videoModel = (VideoCreativeModel) result.creativeModels.get(0);
+        assertEquals(Arrays.asList("vendor-w", "vendor-1"), getVerificationVendors(videoModel));
+        assertEquals("https://example.com/verification/w.js",
+                     videoModel.getAdVerifications().getVerifications().get(0).getJsResource());
+    }
+
+    // Only the followed Wrapper and the played InLine contribute, neither of them ad 0.
+    @Test
+    public void testMakeModels_verificationsOfFollowedWrapperAndPlayedAd() throws Exception {
+        AdResponseParserVast rootParser = new AdResponseParserVast(vast(
+                inlineAd("0", linear("other", "video/mp4", "00:00:10", 640, 480)),
+                wrapperAd("w")
+        ));
+        AdResponseParserVast latestParser = new AdResponseParserVast(vast(
+                inlineAd("1", linear("vpaid", "application/javascript", "00:00:10", 640, 480)),
+                inlineAd("2", linear("mp4", "video/mp4", "00:00:15", 640, 480))
+        ));
+        rootParser.setWrapper(latestParser);
+
+        CreativeModelsMaker.Result result = makeModels(rootParser, latestParser);
+
+        VideoCreativeModel videoModel = (VideoCreativeModel) result.creativeModels.get(0);
+        assertEquals("https://example.com/mp4.media", videoModel.getMediaUrl());
+        assertEquals(Arrays.asList("vendor-w", "vendor-2"), getVerificationVendors(videoModel));
+    }
+
     // VAST does not mandate the creative order, so the size has to come from the media file that is played.
     @Test
     public void testMakeModels_companionBeforeLinear() throws Exception {
@@ -471,6 +507,15 @@ public class CreativeModelsMakerVastTest {
         return argumentCaptor.getValue();
     }
 
+    private static List<String> getVerificationVendors(VideoCreativeModel videoModel) {
+        assertNotNull(videoModel.getAdVerifications());
+        List<String> vendors = new ArrayList<>();
+        for (Verification verification : videoModel.getAdVerifications().getVerifications()) {
+            vendors.add(verification.getVendor());
+        }
+        return vendors;
+    }
+
     private static String vast(String... ads) {
         return "<VAST version=\"3.0\">" + String.join("", ads) + "</VAST>";
     }
@@ -491,6 +536,9 @@ public class CreativeModelsMakerVastTest {
                + "<VASTAdTagURI><![CDATA[https://example.com/wrapped]]></VASTAdTagURI>"
                + "<Error><![CDATA[https://example.com/error/" + id + "]]></Error>"
                + "<Impression><![CDATA[https://example.com/imp/" + id + "]]></Impression>"
+               + "<AdVerifications><Verification vendor=\"vendor-" + id + "\">"
+               + "<JavaScriptResource apiFramework=\"omid\"><![CDATA[https://example.com/verification/" + id + ".js]]></JavaScriptResource>"
+               + "</Verification></AdVerifications>"
                + "<Creatives><Creative><Linear><TrackingEvents>"
                + "<Tracking event=\"start\"><![CDATA[https://example.com/" + id + "/start]]></Tracking>"
                + "</TrackingEvents></Linear></Creative></Creatives>"
