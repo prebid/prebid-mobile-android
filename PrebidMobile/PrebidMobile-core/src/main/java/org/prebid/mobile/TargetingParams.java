@@ -31,6 +31,7 @@ import org.prebid.mobile.LogUtil;
 import org.prebid.mobile.rendering.models.openrtb.bidRequests.Ext;
 import org.prebid.mobile.rendering.sdk.PrebidContextHolder;
 import org.prebid.mobile.rendering.sdk.UserConsentUtils;
+import org.prebid.mobile.rendering.sdk.deviceData.managers.UserConsentManager;
 
 import java.util.HashMap;
 import java.util.HashSet;
@@ -566,6 +567,34 @@ public class TargetingParams {
     @Nullable
     public static Boolean getDeviceAccessConsent() {
         return UserConsentUtils.tryToGetDeviceAccessConsent();
+    }
+
+    /**
+     * Makes the SDK trust the GDPR applicability signal when it decides whether TCF consent
+     * governs access to device data.
+     * <p>
+     * The signal is the value set with {@link #setSubjectToGDPR(Boolean)}, or otherwise
+     * {@code IABTCF_gdprApplies} written by the CMP.
+     * <p>
+     * By default ({@code false}), a TCF Purpose 1 refusal withholds device data, such as the
+     * advertising ID and the SharedId, even when the signal says GDPR does not apply. Some CMPs
+     * write the {@code IABTCF_} keys in every region, with {@code IABTCF_gdprApplies = 0} and an
+     * all-zero {@code IABTCF_PurposeConsents} outside the EEA.
+     * <p>
+     * When {@code true} and the signal says GDPR does not apply, the SDK doesn't apply the TCF
+     * purposes and reads device data whatever their values. Nothing changes when GDPR applies
+     * or when its applicability is unknown. LMT and COPPA still apply, and consent strings are
+     * still sent unchanged.
+     */
+    public static void setTrustGDPRApplies(boolean trustGDPRApplies) {
+        UserConsentManager.setTrustGDPRApplies(trustGDPRApplies);
+    }
+
+    /**
+     * Whether the SDK trusts the GDPR applicability signal. See {@link #setTrustGDPRApplies(boolean)}.
+     */
+    public static boolean isTrustGDPRApplies() {
+        return UserConsentManager.isTrustGDPRApplies();
     }
 
     @Nullable
