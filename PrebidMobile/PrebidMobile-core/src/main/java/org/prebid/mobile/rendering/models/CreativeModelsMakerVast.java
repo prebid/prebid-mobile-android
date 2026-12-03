@@ -130,7 +130,7 @@ public class CreativeModelsMakerVast extends CreativeModelsMaker {
             final String vastClickThroughUrl = rootVastParser.getClickThroughUrl(rootVastParser, adIndex);
             final String videoDuration = latestVastWrapperParser.getVideoDuration(latestVastWrapperParser, adIndex);
             final String skipOffset = latestVastWrapperParser.getSkipOffset(latestVastWrapperParser, adIndex);
-            final AdVerifications adVerifications = rootVastParser.getAdVerification(latestVastWrapperParser, adIndex);
+            final AdVerifications adVerifications = rootVastParser.getAdVerification(rootVastParser, adIndex);
 
             // Only a missing <Duration> fails. An empty one loads as before, with the duration unknown (-1).
             if (videoDuration == null) {
