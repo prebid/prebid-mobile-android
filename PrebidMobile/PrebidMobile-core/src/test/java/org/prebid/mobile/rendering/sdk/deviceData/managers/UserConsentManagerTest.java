@@ -327,6 +327,19 @@ public class UserConsentManagerTest {
     }
 
     @Test
+    public void canAccessDeviceData_publisherGdprFalseOverridesCmp_trustGDPRApplies() {
+        UserConsentManager.setTrustGDPRApplies(true);
+        sharedPreferences.edit()
+            .putInt(UserConsentManager.GDPR_2_SUBJECT_KEY, 1)
+            .putString(UserConsentManager.GDPR_2_PURPOSE_CONSENT_KEY, "00")
+            .apply();
+        userConsentManager.setSubjectToGdpr(false);
+
+        assertEquals(Boolean.FALSE, userConsentManager.getSubjectToGdpr()); // sent as regs.ext.gdpr
+        assertTrue(userConsentManager.canAccessDeviceData());
+    }
+
+    @Test
     public void canAccessDeviceData_SubjectToGdprTrue() {
         UserConsentManager spyConsentManager = spy(userConsentManager);
         when(spyConsentManager.getRealSubjectToGdprBoolean()).thenReturn(Boolean.TRUE); // true

@@ -264,6 +264,12 @@ public class UserConsentManager extends BaseManager {
     public boolean canAccessDeviceData() {
         final int deviceConsentIndex = 0;
 
+        // The same resolved value the request carries in regs.ext.gdpr:
+        // the publisher's, or otherwise the CMP's.
+        if (trustGDPRApplies && Boolean.FALSE.equals(getSubjectToGdpr())) {
+            return true;
+        }
+
         if (prebidGdpr2Subject != null && prebidGdpr2PurposeConsents != null && prebidGdpr2PurposeConsents.length() > 0) {
             return checkDeviceDataAccess(
                 prebidGdpr2Subject.equals(Boolean.TRUE),
@@ -280,10 +286,6 @@ public class UserConsentManager extends BaseManager {
         @Nullable Boolean gdprApplies,
         @Nullable Boolean deviceAccessConsent
     ) {
-        if (trustGDPRApplies && Boolean.FALSE.equals(gdprApplies)) {
-            return true;
-        }
-
         if (deviceAccessConsent == null && gdprApplies == null) {
             return true;
         }
