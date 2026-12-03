@@ -558,9 +558,10 @@ public class TargetingParams {
     }
 
     /**
-     * Gets the device access consent set by the publisher.<br><br>
-     * If custom Prebid subject and purpose consent set, gets device access from them.
-     * Otherwise, from IAB standard.
+     * Whether the SDK may access device data, such as the advertising ID and the SharedId.<br><br>
+     * GDPR applicability and Purpose 1 consent are resolved separately: the value set with
+     * {@link #setSubjectToGDPR(Boolean)} / {@link #setPurposeConsents(String)}, if any,
+     * otherwise the CMP's IAB TCF value.
      * <p>
      * Must be called only after {@link PrebidMobile#initializeSdk(Context, String, SdkInitializationListener)}.
      */
