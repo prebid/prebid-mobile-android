@@ -60,6 +60,7 @@ public class UserConsentManagerTest {
     @After
     public void destroy() {
         resetAllPreferences();
+        UserConsentManager.setForceGdprApplies(false);
     }
 
     private void resetAllPreferences() {
@@ -265,6 +266,64 @@ public class UserConsentManagerTest {
 
         WhiteBox.setInternalState(spyConsentManager, "realGdpr2PurposeConsents", null); // undefined
         assertTrue(spyConsentManager.canAccessDeviceData());
+    }
+
+    @Test
+    public void canAccessDeviceData_SubjectToGdprFalse_forceGdprApplies() {
+        UserConsentManager.setForceGdprApplies(true);
+        UserConsentManager spyConsentManager = spy(userConsentManager);
+        when(spyConsentManager.getRealSubjectToGdprBoolean()).thenReturn(Boolean.FALSE); // false
+
+        WhiteBox.setInternalState(spyConsentManager, "realGdpr2PurposeConsents", "10"); // true
+        assertTrue(spyConsentManager.canAccessDeviceData());
+
+        // A CMP that writes an all-zero string outside GDPR.
+        WhiteBox.setInternalState(spyConsentManager, "realGdpr2PurposeConsents", "00"); // false
+        assertTrue(spyConsentManager.canAccessDeviceData());
+
+        WhiteBox.setInternalState(spyConsentManager, "realGdpr2PurposeConsents", null); // undefined
+        assertTrue(spyConsentManager.canAccessDeviceData());
+    }
+
+    @Test
+    public void canAccessDeviceData_SubjectToGdprTrue_forceGdprApplies() {
+        UserConsentManager.setForceGdprApplies(true);
+        UserConsentManager spyConsentManager = spy(userConsentManager);
+        when(spyConsentManager.getRealSubjectToGdprBoolean()).thenReturn(Boolean.TRUE); // true
+
+        WhiteBox.setInternalState(spyConsentManager, "realGdpr2PurposeConsents", "10"); // true
+        assertTrue(spyConsentManager.canAccessDeviceData());
+
+        WhiteBox.setInternalState(spyConsentManager, "realGdpr2PurposeConsents", "00"); // false
+        assertFalse(spyConsentManager.canAccessDeviceData());
+
+        WhiteBox.setInternalState(spyConsentManager, "realGdpr2PurposeConsents", null); // undefined
+        assertFalse(spyConsentManager.canAccessDeviceData());
+    }
+
+    @Test
+    public void canAccessDeviceData_SubjectToGdprUndefined_forceGdprApplies() {
+        UserConsentManager.setForceGdprApplies(true);
+        UserConsentManager spyConsentManager = spy(userConsentManager);
+        when(spyConsentManager.getRealSubjectToGdprBoolean()).thenReturn(null); // undefined
+
+        WhiteBox.setInternalState(spyConsentManager, "realGdpr2PurposeConsents", "10"); // true
+        assertTrue(spyConsentManager.canAccessDeviceData());
+
+        WhiteBox.setInternalState(spyConsentManager, "realGdpr2PurposeConsents", "00"); // false
+        assertFalse(spyConsentManager.canAccessDeviceData());
+
+        WhiteBox.setInternalState(spyConsentManager, "realGdpr2PurposeConsents", null); // undefined
+        assertTrue(spyConsentManager.canAccessDeviceData());
+    }
+
+    @Test
+    public void canAccessDeviceData_publisherValuesOutsideGdpr_forceGdprApplies() {
+        UserConsentManager.setForceGdprApplies(true);
+        userConsentManager.setSubjectToGdpr(false);
+        userConsentManager.setGdprPurposeConsents("00");
+
+        assertTrue(userConsentManager.canAccessDeviceData());
     }
 
     @Test

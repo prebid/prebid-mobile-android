@@ -31,6 +31,7 @@ import org.prebid.mobile.LogUtil;
 import org.prebid.mobile.rendering.models.openrtb.bidRequests.Ext;
 import org.prebid.mobile.rendering.sdk.PrebidContextHolder;
 import org.prebid.mobile.rendering.sdk.UserConsentUtils;
+import org.prebid.mobile.rendering.sdk.deviceData.managers.UserConsentManager;
 
 import java.util.HashMap;
 import java.util.HashSet;
@@ -566,6 +567,25 @@ public class TargetingParams {
     @Nullable
     public static Boolean getDeviceAccessConsent() {
         return UserConsentUtils.tryToGetDeviceAccessConsent();
+    }
+
+    /**
+     * Makes TCF Purpose 1 govern device data access only where GDPR applies.
+     * <p>
+     * By default (false), a Purpose 1 refusal withholds device data, such as the advertising ID,
+     * even when GDPR does not apply. Some CMPs write the IABTCF_ keys in every region, with
+     * IABTCF_gdprApplies = 0 and an all-zero IABTCF_PurposeConsents outside the EEA, so such
+     * requests go out without device.ifa.
+     * <p>
+     * When true, device data access is allowed whenever GDPR is known not to apply, whatever the
+     * Purpose 1 value. Nothing changes when GDPR applies or its applicability is unknown.
+     */
+    public static void setForceGdprApplies(boolean forceGdprApplies) {
+        UserConsentManager.setForceGdprApplies(forceGdprApplies);
+    }
+
+    public static boolean isForceGdprApplies() {
+        return UserConsentManager.isForceGdprApplies();
     }
 
     @Nullable

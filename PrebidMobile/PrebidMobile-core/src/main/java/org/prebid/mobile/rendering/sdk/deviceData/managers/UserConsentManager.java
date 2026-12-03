@@ -44,6 +44,7 @@ public class UserConsentManager extends BaseManager {
     private static String prebidGdpr2Consent;
     @Nullable
     private static String prebidGdpr2PurposeConsents;
+    private static boolean forceGdprApplies = false;
 
     private int realGdpr2Subject = NOT_ASSIGNED;
     @Nullable
@@ -255,6 +256,10 @@ public class UserConsentManager extends BaseManager {
      * gdprApplies=false        Yes, read IDFA             No, don’t read IDFA           Yes, read IDFA
      * gdprApplies=true         Yes, read IDFA             No, don’t read IDFA           No, don’t read IDFA
      * gdprApplies=undefined    Yes, read IDFA             No, don’t read IDFA           Yes, read IDFA
+     * <p>
+     * With {@link #setForceGdprApplies(boolean)} set, the gdprApplies=false row is "Yes" in every
+     * column: TCF purposes do not govern a request when GDPR is known not to apply, and some CMPs
+     * write an all-zero purpose string outside the EEA. The other rows are unchanged.
      */
     public boolean canAccessDeviceData() {
         final int deviceConsentIndex = 0;
@@ -275,6 +280,10 @@ public class UserConsentManager extends BaseManager {
         @Nullable Boolean gdprApplies,
         @Nullable Boolean deviceAccessConsent
     ) {
+        if (forceGdprApplies && Boolean.FALSE.equals(gdprApplies)) {
+            return true;
+        }
+
         if (deviceAccessConsent == null && gdprApplies == null) {
             return true;
         }
@@ -284,6 +293,18 @@ public class UserConsentManager extends BaseManager {
         }
 
         return Boolean.TRUE.equals(deviceAccessConsent);
+    }
+
+    /**
+     * When true, TCF Purpose 1 governs device data access only where GDPR applies.
+     * See {@link #canAccessDeviceData()}.
+     */
+    public static void setForceGdprApplies(boolean value) {
+        forceGdprApplies = value;
+    }
+
+    public static boolean isForceGdprApplies() {
+        return forceGdprApplies;
     }
 
 }
