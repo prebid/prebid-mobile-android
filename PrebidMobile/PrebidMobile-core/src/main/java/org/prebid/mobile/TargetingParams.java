@@ -558,9 +558,10 @@ public class TargetingParams {
     }
 
     /**
-     * Gets the device access consent set by the publisher.<br><br>
-     * If custom Prebid subject and purpose consent set, gets device access from them.
-     * Otherwise, from IAB standard.
+     * Whether the SDK may access device data, such as the advertising ID and the SharedId.<br><br>
+     * GDPR applicability and Purpose 1 consent are resolved separately: the value set with
+     * {@link #setSubjectToGDPR(Boolean)} / {@link #setPurposeConsents(String)}, if any,
+     * otherwise the CMP's IAB TCF value.
      * <p>
      * Must be called only after {@link PrebidMobile#initializeSdk(Context, String, SdkInitializationListener)}.
      */
@@ -583,8 +584,9 @@ public class TargetingParams {
      * <p>
      * When {@code true} and the signal says GDPR does not apply, the SDK doesn't apply the TCF
      * purposes and reads device data whatever their values. Nothing changes when GDPR applies
-     * or when its applicability is unknown. LMT and COPPA still apply, and consent strings are
-     * still sent unchanged.
+     * or when its applicability is unknown. The flag doesn't change how LMT and COPPA are handled:
+     * {@code device.lmt} and {@code regs.coppa} are still sent. Consent strings are still sent
+     * unchanged.
      */
     public static void setTrustGDPRApplies(boolean trustGDPRApplies) {
         UserConsentManager.setTrustGDPRApplies(trustGDPRApplies);
