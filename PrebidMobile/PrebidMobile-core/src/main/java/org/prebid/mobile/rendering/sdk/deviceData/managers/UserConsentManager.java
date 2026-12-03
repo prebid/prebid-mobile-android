@@ -44,7 +44,7 @@ public class UserConsentManager extends BaseManager {
     private static String prebidGdpr2Consent;
     @Nullable
     private static String prebidGdpr2PurposeConsents;
-    private static boolean forceGdprApplies = false;
+    private static boolean trustGDPRApplies = false;
 
     private int realGdpr2Subject = NOT_ASSIGNED;
     @Nullable
@@ -257,7 +257,7 @@ public class UserConsentManager extends BaseManager {
      * gdprApplies=true         Yes, read IDFA             No, don’t read IDFA           No, don’t read IDFA
      * gdprApplies=undefined    Yes, read IDFA             No, don’t read IDFA           Yes, read IDFA
      * <p>
-     * With {@link #setForceGdprApplies(boolean)} set, the gdprApplies=false row is "Yes" in every
+     * With {@link #setTrustGDPRApplies(boolean)} set, the gdprApplies=false row is "Yes" in every
      * column: TCF purposes do not govern a request when GDPR is known not to apply, and some CMPs
      * write an all-zero purpose string outside the EEA. The other rows are unchanged.
      */
@@ -280,7 +280,7 @@ public class UserConsentManager extends BaseManager {
         @Nullable Boolean gdprApplies,
         @Nullable Boolean deviceAccessConsent
     ) {
-        if (forceGdprApplies && Boolean.FALSE.equals(gdprApplies)) {
+        if (trustGDPRApplies && Boolean.FALSE.equals(gdprApplies)) {
             return true;
         }
 
@@ -296,15 +296,15 @@ public class UserConsentManager extends BaseManager {
     }
 
     /**
-     * When true, TCF Purpose 1 governs device data access only where GDPR applies.
-     * See {@link #canAccessDeviceData()}.
+     * When true, the SDK trusts the GDPR applicability signal: TCF Purpose 1 governs device
+     * data access only where GDPR applies. See {@link #canAccessDeviceData()}.
      */
-    public static void setForceGdprApplies(boolean value) {
-        forceGdprApplies = value;
+    public static void setTrustGDPRApplies(boolean value) {
+        trustGDPRApplies = value;
     }
 
-    public static boolean isForceGdprApplies() {
-        return forceGdprApplies;
+    public static boolean isTrustGDPRApplies() {
+        return trustGDPRApplies;
     }
 
 }

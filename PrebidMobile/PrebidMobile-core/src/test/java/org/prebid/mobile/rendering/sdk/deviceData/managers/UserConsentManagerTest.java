@@ -60,7 +60,7 @@ public class UserConsentManagerTest {
     @After
     public void destroy() {
         resetAllPreferences();
-        UserConsentManager.setForceGdprApplies(false);
+        UserConsentManager.setTrustGDPRApplies(false);
     }
 
     private void resetAllPreferences() {
@@ -269,8 +269,8 @@ public class UserConsentManagerTest {
     }
 
     @Test
-    public void canAccessDeviceData_SubjectToGdprFalse_forceGdprApplies() {
-        UserConsentManager.setForceGdprApplies(true);
+    public void canAccessDeviceData_SubjectToGdprFalse_trustGDPRApplies() {
+        UserConsentManager.setTrustGDPRApplies(true);
         UserConsentManager spyConsentManager = spy(userConsentManager);
         when(spyConsentManager.getRealSubjectToGdprBoolean()).thenReturn(Boolean.FALSE); // false
 
@@ -286,8 +286,8 @@ public class UserConsentManagerTest {
     }
 
     @Test
-    public void canAccessDeviceData_SubjectToGdprTrue_forceGdprApplies() {
-        UserConsentManager.setForceGdprApplies(true);
+    public void canAccessDeviceData_SubjectToGdprTrue_trustGDPRApplies() {
+        UserConsentManager.setTrustGDPRApplies(true);
         UserConsentManager spyConsentManager = spy(userConsentManager);
         when(spyConsentManager.getRealSubjectToGdprBoolean()).thenReturn(Boolean.TRUE); // true
 
@@ -302,8 +302,8 @@ public class UserConsentManagerTest {
     }
 
     @Test
-    public void canAccessDeviceData_SubjectToGdprUndefined_forceGdprApplies() {
-        UserConsentManager.setForceGdprApplies(true);
+    public void canAccessDeviceData_SubjectToGdprUndefined_trustGDPRApplies() {
+        UserConsentManager.setTrustGDPRApplies(true);
         UserConsentManager spyConsentManager = spy(userConsentManager);
         when(spyConsentManager.getRealSubjectToGdprBoolean()).thenReturn(null); // undefined
 
@@ -318,8 +318,8 @@ public class UserConsentManagerTest {
     }
 
     @Test
-    public void canAccessDeviceData_publisherValuesOutsideGdpr_forceGdprApplies() {
-        UserConsentManager.setForceGdprApplies(true);
+    public void canAccessDeviceData_publisherValuesOutsideGdpr_trustGDPRApplies() {
+        UserConsentManager.setTrustGDPRApplies(true);
         userConsentManager.setSubjectToGdpr(false);
         userConsentManager.setGdprPurposeConsents("00");
 
