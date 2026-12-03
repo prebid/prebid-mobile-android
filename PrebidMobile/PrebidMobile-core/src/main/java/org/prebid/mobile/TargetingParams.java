@@ -583,8 +583,9 @@ public class TargetingParams {
      * <p>
      * When {@code true} and the signal says GDPR does not apply, the SDK doesn't apply the TCF
      * purposes and reads device data whatever their values. Nothing changes when GDPR applies
-     * or when its applicability is unknown. LMT and COPPA still apply, and consent strings are
-     * still sent unchanged.
+     * or when its applicability is unknown. The flag doesn't change how LMT and COPPA are handled:
+     * {@code device.lmt} and {@code regs.coppa} are still sent. Consent strings are still sent
+     * unchanged.
      */
     public static void setTrustGDPRApplies(boolean trustGDPRApplies) {
         UserConsentManager.setTrustGDPRApplies(trustGDPRApplies);
