@@ -275,8 +275,7 @@ public class UserConsentManager extends BaseManager {
             return true;
         }
 
-        // Each signal is resolved on its own, publisher's value first, then the CMP's,
-        // so a single publisher override is not dropped in favour of the CMP's pair.
+        // Each signal is resolved separately: the publisher's value first, then the CMP's.
         return checkDeviceDataAccess(getSubjectToGdpr(), getGdprPurposeConsent(deviceConsentIndex));
     }
 

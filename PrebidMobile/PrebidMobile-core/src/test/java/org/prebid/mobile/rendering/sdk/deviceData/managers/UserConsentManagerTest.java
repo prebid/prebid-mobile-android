@@ -397,6 +397,29 @@ public class UserConsentManagerTest {
     }
 
     @Test
+    public void canAccessDeviceData_publisherEmptyPurposes_isUndefinedNotCmpFallback() {
+        sharedPreferences.edit()
+            .putInt(UserConsentManager.GDPR_2_SUBJECT_KEY, 1)
+            .putString(UserConsentManager.GDPR_2_PURPOSE_CONSENT_KEY, "11")
+            .apply();
+        userConsentManager.setGdprPurposeConsents("");
+
+        // Purpose 1 undefined while GDPR applies: the CMP's grant is not used.
+        assertNull(userConsentManager.getGdprPurposeConsent(0));
+        assertFalse(userConsentManager.canAccessDeviceData());
+    }
+
+    @Test
+    public void canAccessDeviceData_publisherInvalidPurposeChar_isUndefined() {
+        userConsentManager.setSubjectToGdpr(false);
+        userConsentManager.setGdprPurposeConsents("x0");
+
+        // Purpose 1 undefined while GDPR does not apply.
+        assertNull(userConsentManager.getGdprPurposeConsent(0));
+        assertTrue(userConsentManager.canAccessDeviceData());
+    }
+
+    @Test
     public void canAccessDeviceData_SubjectToGdprTrue() {
         UserConsentManager spyConsentManager = spy(userConsentManager);
         when(spyConsentManager.getRealSubjectToGdprBoolean()).thenReturn(Boolean.TRUE); // true
