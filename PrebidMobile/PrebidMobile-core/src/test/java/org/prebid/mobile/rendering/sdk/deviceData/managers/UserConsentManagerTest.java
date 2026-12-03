@@ -339,6 +339,63 @@ public class UserConsentManagerTest {
         assertTrue(userConsentManager.canAccessDeviceData());
     }
 
+    // Publisher overrides are resolved per signal (#1077): a single override is not dropped in favour of the CMP's values.
+
+    @Test
+    public void canAccessDeviceData_publisherGdprTrueOnly_overridesCmpGdprFalse() {
+        sharedPreferences.edit().putInt(UserConsentManager.GDPR_2_SUBJECT_KEY, 0).apply();
+        userConsentManager.setSubjectToGdpr(true);
+
+        assertEquals(Boolean.TRUE, userConsentManager.getSubjectToGdpr()); // sent as regs.ext.gdpr
+        assertFalse(userConsentManager.canAccessDeviceData());
+    }
+
+    @Test
+    public void canAccessDeviceData_publisherPurposeRefusalOnly_overridesCmpGrant() {
+        sharedPreferences.edit()
+            .putInt(UserConsentManager.GDPR_2_SUBJECT_KEY, 1)
+            .putString(UserConsentManager.GDPR_2_PURPOSE_CONSENT_KEY, "11")
+            .apply();
+        userConsentManager.setGdprPurposeConsents("00");
+
+        assertFalse(userConsentManager.canAccessDeviceData());
+    }
+
+    @Test
+    public void canAccessDeviceData_publisherPurposeGrantOnly_overridesCmpRefusal() {
+        sharedPreferences.edit()
+            .putInt(UserConsentManager.GDPR_2_SUBJECT_KEY, 1)
+            .putString(UserConsentManager.GDPR_2_PURPOSE_CONSENT_KEY, "00")
+            .apply();
+        userConsentManager.setGdprPurposeConsents("10");
+
+        assertTrue(userConsentManager.canAccessDeviceData());
+    }
+
+    @Test
+    public void canAccessDeviceData_publisherGdprFalseOnly_cmpPurposeRefusalStillDenies() {
+        sharedPreferences.edit()
+            .putInt(UserConsentManager.GDPR_2_SUBJECT_KEY, 1)
+            .putString(UserConsentManager.GDPR_2_PURPOSE_CONSENT_KEY, "00")
+            .apply();
+        userConsentManager.setSubjectToGdpr(false);
+
+        // Default policy: a Purpose 1 refusal denies even when GDPR does not apply.
+        assertFalse(userConsentManager.canAccessDeviceData());
+    }
+
+    @Test
+    public void canAccessDeviceData_publisherValuesBothSet_overrideCmp() {
+        sharedPreferences.edit()
+            .putInt(UserConsentManager.GDPR_2_SUBJECT_KEY, 0)
+            .putString(UserConsentManager.GDPR_2_PURPOSE_CONSENT_KEY, "11")
+            .apply();
+        userConsentManager.setSubjectToGdpr(true);
+        userConsentManager.setGdprPurposeConsents("00");
+
+        assertFalse(userConsentManager.canAccessDeviceData());
+    }
+
     @Test
     public void canAccessDeviceData_SubjectToGdprTrue() {
         UserConsentManager spyConsentManager = spy(userConsentManager);
