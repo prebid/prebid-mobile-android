@@ -121,8 +121,8 @@ public class VastParserExtractor {
         latestVastWrapperParser = adResponseParserVast;
 
         // A response without ads, either the initial one or one after wrappers, ends the load.
-        // Report it to the <VAST>-level Error URI of every response in the chain, with the [ERRORCODE]
-        // macro replaced with 303 as VAST 4.3, section 2.3.6.4 asks for a no-ad response.
+        // Report it to the <VAST>-level Error URI of every response in the chain and to each wrapper followed in it,
+        // with the [ERRORCODE] macro replaced with 303 as VAST 4.3, section 2.3.6.4 asks for a no-ad response.
         if (latestVastWrapperParser.hasNoAds()) {
             for (String errorUrl : rootVastParser.getNoAdsErrorUrls()) {
                 TrackingManager.getInstance().fireEventTrackingURL(
