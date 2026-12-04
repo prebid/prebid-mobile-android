@@ -16,11 +16,15 @@
 
 package org.prebid.mobile.rendering.utils.helpers;
 
+import android.util.Base64;
 import org.json.JSONObject;
 import org.prebid.mobile.LogUtil;
 import org.prebid.mobile.rendering.models.internal.MacrosModel;
 
+import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
 import java.util.Map;
+import java.util.regex.Matcher;
 
 public class MacrosResolutionHelper {
     private static final String TAG = MacrosResolutionHelper.class.getSimpleName();
@@ -52,6 +56,14 @@ public class MacrosResolutionHelper {
         creative = replace(REGEX_NON_RESOLVED_MACROS, creative, "null");
 
         return creative;
+    }
+
+    public static Map<String, MacrosModel> auctionPriceMacros(String price) {
+        Map<String, MacrosModel> macros = new HashMap<>();
+        macros.put(MacrosModel.MACROS_AUCTION_PRICE, new MacrosModel(Matcher.quoteReplacement(price)));
+        String encodedPrice = Base64.encodeToString(price.getBytes(StandardCharsets.UTF_8), Base64.NO_WRAP);
+        macros.put(MacrosModel.MACROS_AUCTION_PRICE_BASE_64, new MacrosModel(encodedPrice));
+        return macros;
     }
 
     public static String resolveAuctionMacros(String target, Map<String, MacrosModel> replaceMacrosMap) {

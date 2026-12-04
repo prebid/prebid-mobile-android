@@ -11,16 +11,19 @@ import static org.mockito.Mockito.mock;
 import android.os.Looper;
 import android.view.View;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
+import org.prebid.mobile.reflection.Reflection;
 import org.prebid.mobile.test.utils.ResourceUtils;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.Shadows;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -32,6 +35,36 @@ public class PrebidNativeAdTest {
     @Before
     public void setUp() {
         CacheManager.clear();
+    }
+
+    @Test
+    public void cachedNativeAdResolvesPricesInClickAndTrackingUrls() throws Exception {
+        String url = "https://example.test/?plain=${AUCTION_PRICE}&encoded=${AUCTION_PRICE:B64}&legacy={AUCTION_PRICE}";
+        JSONObject bid = new JSONObject(ResourceUtils.convertResourceToString("PrebidServerValidResponsePrebidNativeNativeBid.json"));
+        JSONObject nativeAd = new JSONObject(bid.getString("adm"));
+        nativeAd.getJSONObject("link").put("url", url).put("clicktrackers", new JSONArray().put(url));
+        nativeAd.put("eventtrackers", new JSONArray().put(new JSONObject().put("event", 1).put("method", 1).put("url", url)));
+        nativeAd.put("imptrackers", new JSONArray().put(url));
+        bid.put("adm", nativeAd.toString());
+        assertNativeUrls(bid, "https://example.test/?plain=0.05&encoded=MC4wNQ==&legacy=0.05");
+
+        bid.remove("price");
+        assertNativeUrls(bid, url);
+        bid.put("price", 0.05);
+        String literal = "https://example.test/literal";
+        nativeAd.getJSONObject("link").put("url", literal).put("clicktrackers", new JSONArray().put(literal));
+        nativeAd.getJSONArray("eventtrackers").getJSONObject(0).put("url", literal);
+        nativeAd.put("imptrackers", new JSONArray().put(literal));
+        bid.put("adm", nativeAd.toString());
+        assertNativeUrls(bid, literal);
+    }
+
+    private void assertNativeUrls(JSONObject bid, String expected) {
+        PrebidNativeAd ad = PrebidNativeAd.create(CacheManager.save(bid.toString()));
+        assertNotNull(ad);
+        assertEquals(expected, ad.getClickUrl());
+        assertEquals(Collections.singletonList(expected), Reflection.getFieldOf(ad, "click_trackers"));
+        assertEquals(Collections.singletonList(expected), PrebidNativeAdTestHelper.reflectAdmImpressionTrackers(ad));
     }
 
     @Test
