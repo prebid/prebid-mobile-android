@@ -14,6 +14,7 @@ public final class RecordingLogger implements LogUtil.PrebidLogger {
 
     private final int minPriority;
     private final List<String> messages = new ArrayList<>();
+    private final List<Integer> priorities = new ArrayList<>();
 
     private LogUtil.PrebidLogger previousLogger;
     private int previousLogLevel;
@@ -41,6 +42,7 @@ public final class RecordingLogger implements LogUtil.PrebidLogger {
     public synchronized void println(int messagePriority, String tag, String message) {
         if (messagePriority >= minPriority) {
             messages.add(message);
+            priorities.add(messagePriority);
         }
     }
 
@@ -48,10 +50,21 @@ public final class RecordingLogger implements LogUtil.PrebidLogger {
     public synchronized void e(String tag, String message, Throwable throwable) {
         if (LogUtil.ERROR >= minPriority) {
             messages.add(message);
+            priorities.add(LogUtil.ERROR);
         }
     }
 
     public synchronized List<String> getMessages() {
         return new ArrayList<>(messages);
+    }
+
+    public synchronized List<String> getMessages(int priority) {
+        List<String> result = new ArrayList<>();
+        for (int i = 0; i < messages.size(); i++) {
+            if (priorities.get(i) == priority) {
+                result.add(messages.get(i));
+            }
+        }
+        return result;
     }
 }

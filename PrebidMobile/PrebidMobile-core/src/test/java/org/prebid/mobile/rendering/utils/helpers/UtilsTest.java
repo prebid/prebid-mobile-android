@@ -18,8 +18,10 @@ package org.prebid.mobile.rendering.utils.helpers;
 
 import android.app.Activity;
 import android.content.Context;
+import android.content.ContextWrapper;
 import android.graphics.Point;
 import android.graphics.Rect;
+import android.hardware.display.DisplayManager;
 import android.os.Build;
 import android.util.DisplayMetrics;
 import android.view.Display;
@@ -348,6 +350,75 @@ public class UtilsTest extends TestCase {
         assertThat(Utils.getScreenHeight(null), equalTo(0));
         assertThat(Utils.getWindowWidth(null), equalTo(0));
         assertThat(Utils.getWindowHeight(null), equalTo(0));
+    }
+
+    @Test
+    @Config(sdk = {30, 31, 34})
+    public void getWindowManager_visualContextProvidesItsOwn() {
+        Activity activity = spy(Robolectric.buildActivity(Activity.class).create().get());
+        Object activityWindowManager = activity.getSystemService(Context.WINDOW_SERVICE);
+
+        assertNotNull(activityWindowManager);
+        Assert.assertSame(activityWindowManager, Utils.getWindowManager(activity));
+        Assert.assertSame(activityWindowManager, Utils.getWindowManager(new ContextWrapper(activity)));
+        verify(activity, never()).createWindowContext(anyInt(), any());
+    }
+
+    @Test
+    @Config(sdk = {30, 31, 34})
+    public void getWindowManager_applicationContextSharesOneWindowContext() {
+        Context applicationContext = spy(RuntimeEnvironment.getApplication());
+        doReturn(applicationContext).when(applicationContext).getApplicationContext();
+        doThrow(new AssertionError("WindowManager requires a visual context"))
+                .when(applicationContext).getSystemService(Context.WINDOW_SERVICE);
+        Context serviceContext = mock(Context.class);
+        when(serviceContext.getApplicationContext()).thenReturn(applicationContext);
+
+        WindowManager windowManager = Utils.getWindowManager(applicationContext);
+
+        assertNotNull(windowManager);
+        Assert.assertSame(windowManager, Utils.getWindowManager(applicationContext));
+        Assert.assertSame(windowManager, Utils.getWindowManager(serviceContext));
+        verify(applicationContext, times(1)).createDisplayContext(any(Display.class));
+        verify(applicationContext, never()).getSystemService(Context.WINDOW_SERVICE);
+        verify(serviceContext, never()).getSystemService(anyString());
+    }
+
+    @Test
+    @Config(sdk = {30, 31, 34})
+    public void getWindowManager_windowContextFailureReturnsNullAndRetries() {
+        Context applicationContext = mock(Context.class);
+        DisplayManager displayManager = mock(DisplayManager.class);
+        Display display = mock(Display.class);
+        Context displayContext = mock(Context.class);
+        Context windowContext = mock(Context.class);
+        WindowManager windowManager = mock(WindowManager.class);
+        when(applicationContext.getApplicationContext()).thenReturn(applicationContext);
+        when(applicationContext.getSystemService(Context.DISPLAY_SERVICE)).thenReturn(displayManager);
+        when(displayManager.getDisplay(Display.DEFAULT_DISPLAY)).thenReturn(display);
+        when(applicationContext.createDisplayContext(display)).thenReturn(displayContext);
+        when(displayContext.createWindowContext(WindowManager.LayoutParams.TYPE_APPLICATION, null))
+                .thenThrow(new UnsupportedOperationException("Too many unused window contexts"))
+                .thenReturn(windowContext);
+        when(windowContext.getSystemService(Context.WINDOW_SERVICE)).thenReturn(windowManager);
+
+        assertNull(Utils.getWindowManager(applicationContext));
+        Assert.assertSame(windowManager, Utils.getWindowManager(applicationContext));
+        Assert.assertSame(windowManager, Utils.getWindowManager(applicationContext));
+        verify(displayContext, times(2)).createWindowContext(WindowManager.LayoutParams.TYPE_APPLICATION, null);
+        verify(applicationContext, never()).getSystemService(Context.WINDOW_SERVICE);
+    }
+
+    @Test
+    @Config(sdk = {19, 29})
+    public void getWindowManager_belowApi30UsesContext() {
+        Context applicationContext = mock(Context.class);
+        WindowManager windowManager = mock(WindowManager.class);
+        when(applicationContext.getSystemService(Context.WINDOW_SERVICE)).thenReturn(windowManager);
+
+        Assert.assertSame(windowManager, Utils.getWindowManager(applicationContext));
+        verify(applicationContext, never()).getSystemService(Context.DISPLAY_SERVICE);
+        assertNull(Utils.getWindowManager(null));
     }
 
     @Test

@@ -102,38 +102,55 @@ public class CreativeModelsMakerVast extends CreativeModelsMaker {
             // TODO: loop and make a model for each Ad object in the Buffet
             // TODO: Until then, we'll only make one model
 
-            /***
-             * We pre parse the impressions and trackings for faster reading at
-             * video time. DO NOT REMOVE THESE LINES
-             */
-            rootVastParser.getAllTrackings(rootVastParser, 0);
-            rootVastParser.getImpressions(rootVastParser, 0);
-            rootVastParser.getClickTrackings(rootVastParser, 0);
-            final ArrayList<String> videoErrorUrls = rootVastParser.getErrorUrls(rootVastParser, 0);
-            final String vastClickThroughUrl = rootVastParser.getClickThroughUrl(rootVastParser, 0);
-            final String videoDuration = latestVastWrapperParser.getVideoDuration(latestVastWrapperParser, 0);
-            final String skipOffset = latestVastWrapperParser.getSkipOffset(latestVastWrapperParser, 0);
-            final AdVerifications adVerifications = rootVastParser.getAdVerification(latestVastWrapperParser, 0);
-
-            checkVideoDuration(Utils.getMsFrom(videoDuration));
-
-            Result result = new Result();
-            result.loaderIdentifier = adLoaderIdentifier;
+            // The ad to render: the first one in the last response with a Linear creative that can be played.
+            final int adIndex = latestVastWrapperParser.getPlayableAdIndex();
+            final ArrayList<String> videoErrorUrls = rootVastParser.getErrorUrls(rootVastParser, adIndex);
 
             TrackingManager trackingManager = TrackingManager.getInstance();
             OmEventTracker omEventTracker = new OmEventTracker();
 
             VideoCreativeModel videoModel = new VideoCreativeModel(trackingManager, omEventTracker, adConfiguration);
 
+            // No Linear creative in the response has a media file the SDK can play.
+            final MediaFile mediaFile = latestVastWrapperParser.getBestMediaFile(adIndex);
+            if (mediaFile == null) {
+                videoModel.getVideoEventUrls().put(VideoAdEvent.Event.AD_ERROR, videoErrorUrls);
+                videoModel.trackVastError(VASTErrorCodes.NO_SUPPORTED_MEDIA_ERROR);
+                notifyErrorListener(VASTErrorCodes.NO_SUPPORTED_MEDIA_ERROR.toString());
+                return;
+            }
+
+            /***
+             * We pre parse the impressions and trackings for faster reading at
+             * video time. DO NOT REMOVE THESE LINES
+             */
+            rootVastParser.getAllTrackings(rootVastParser, adIndex);
+            rootVastParser.getImpressions(rootVastParser, adIndex);
+            rootVastParser.getClickTrackings(rootVastParser, adIndex);
+            final String vastClickThroughUrl = rootVastParser.getClickThroughUrl(rootVastParser, adIndex);
+            final String videoDuration = latestVastWrapperParser.getVideoDuration(latestVastWrapperParser, adIndex);
+            final String skipOffset = latestVastWrapperParser.getSkipOffset(latestVastWrapperParser, adIndex);
+            final AdVerifications adVerifications = rootVastParser.getAdVerification(rootVastParser, adIndex);
+
+            // Only a missing <Duration> fails. An empty one loads as before, with the duration unknown (-1).
+            if (videoDuration == null) {
+                notifyErrorListener("Video failed: the Linear creative has no Duration");
+                return;
+            }
+            checkVideoDuration(Utils.getMsFrom(videoDuration));
+
+            Result result = new Result();
+            result.loaderIdentifier = adLoaderIdentifier;
+
             videoModel.setName(VIDEO_CREATIVE_TAG);
 
-            videoModel.setMediaUrl(latestVastWrapperParser.getMediaFileUrl(latestVastWrapperParser, 0));
+            videoModel.setMediaUrl(mediaFile.getValue());
             videoModel.setMediaDuration(Utils.getMsFrom(videoDuration));
             videoModel.setSkipOffset(Utils.getMsFrom(skipOffset));
             videoModel.setAdVerifications(adVerifications);
             videoModel.setAuid(rootVastParser.getVast().getAds().get(0).getId());
-            videoModel.setWidth(latestVastWrapperParser.getWidth());
-            videoModel.setHeight(latestVastWrapperParser.getHeight());
+            videoModel.setWidth(parseDimension(mediaFile.getWidth()));
+            videoModel.setHeight(parseDimension(mediaFile.getHeight()));
             videoModel.setViewableUrl(viewableUrl);
             //put tracking urls into element.
             for (VideoAdEvent.Event videoEvent : VideoAdEvent.Event.values()) {
@@ -170,7 +187,7 @@ public class CreativeModelsMakerVast extends CreativeModelsMaker {
             // Create CompanionAd object
             Companion companionAd = AdResponseParserVast.getCompanionAd(latestVastWrapperParser.getVast()
                                                                                                .getAds()
-                                                                                               .get(0)
+                                                                                               .get(adIndex)
                                                                                                .getInline());
             if (companionAd != null) {
                 switch (AdResponseParserVast.getCompanionResourceFormat(companionAd)) {

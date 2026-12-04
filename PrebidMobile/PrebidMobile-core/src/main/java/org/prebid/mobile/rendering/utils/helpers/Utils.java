@@ -18,9 +18,11 @@ package org.prebid.mobile.rendering.utils.helpers;
 
 import android.app.Activity;
 import android.content.Context;
+import android.content.ContextWrapper;
 import android.content.pm.PackageManager;
 import android.content.res.Resources;
 import android.graphics.Point;
+import android.hardware.display.DisplayManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Environment;
@@ -32,6 +34,7 @@ import android.widget.FrameLayout;
 import androidx.annotation.LayoutRes;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.annotation.RequiresApi;
 import androidx.core.content.ContextCompat;
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -386,6 +389,85 @@ public final class Utils {
             return params;
         }
         catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static final Object WINDOW_MANAGER_LOCK = new Object();
+    @Nullable
+    private static Context applicationWindowManagerSource;
+    @Nullable
+    private static WindowManager applicationWindowManager;
+
+    /**
+     * Returns a {@link WindowManager} that can be requested for {@code context} without StrictMode's
+     * incorrect-context-use violation.
+     * <p>
+     * A visual context, such as an Activity, provides its own window manager. From API 30, a
+     * non-visual context, such as the application context, gets the window manager of a window
+     * context on the primary display. That window context is created once per application and
+     * then shared, because creating one is a call to the window manager service and API 30 limits
+     * how many unused window contexts an app can hold. Below API 30 the context provides the
+     * window manager, as before.
+     *
+     * @return the window manager, or null if there is no primary display or the window context
+     * can't be created. The size helpers in this class return 0 for null.
+     */
+    @Nullable
+    public static WindowManager getWindowManager(@Nullable Context context) {
+        if (context == null) {
+            return null;
+        }
+
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || isVisualContext(context)) {
+            return (WindowManager) context.getSystemService(Context.WINDOW_SERVICE);
+        }
+
+        Context applicationContext = context.getApplicationContext();
+        if (applicationContext == null) {
+            return createWindowContextWindowManager(context);
+        }
+
+        synchronized (WINDOW_MANAGER_LOCK) {
+            if (applicationWindowManager == null || applicationWindowManagerSource != applicationContext) {
+                applicationWindowManager = createWindowContextWindowManager(applicationContext);
+                applicationWindowManagerSource = applicationContext;
+            }
+            return applicationWindowManager;
+        }
+    }
+
+    /**
+     * An Activity, possibly wrapped, hands out its own window manager on every API level. From
+     * API 31 the context can also tell whether it is a UI context, which covers window contexts.
+     */
+    private static boolean isVisualContext(Context context) {
+        Context current = context;
+        while (current instanceof ContextWrapper) {
+            if (current instanceof Activity) {
+                return true;
+            }
+            current = ((ContextWrapper) current).getBaseContext();
+        }
+        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && context.isUiContext();
+    }
+
+    @Nullable
+    @RequiresApi(Build.VERSION_CODES.R)
+    private static WindowManager createWindowContextWindowManager(Context context) {
+        DisplayManager displayManager = (DisplayManager) context.getSystemService(Context.DISPLAY_SERVICE);
+        Display display = displayManager != null ? displayManager.getDisplay(Display.DEFAULT_DISPLAY) : null;
+        if (display == null) {
+            LogUtil.warning(TAG, "Unable to get the window manager: no primary display");
+            return null;
+        }
+
+        try {
+            Context windowContext = context.createDisplayContext(display)
+                                           .createWindowContext(WindowManager.LayoutParams.TYPE_APPLICATION, null);
+            return (WindowManager) windowContext.getSystemService(Context.WINDOW_SERVICE);
+        } catch (Exception e) {
+            LogUtil.warning(TAG, "Unable to create window context: " + e.getClass().getName());
             return null;
         }
     }

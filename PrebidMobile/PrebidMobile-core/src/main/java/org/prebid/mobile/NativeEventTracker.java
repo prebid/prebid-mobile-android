@@ -6,7 +6,18 @@ import org.json.JSONObject;
 import java.util.ArrayList;
 
 /**
- * Native event tracker for requesting ad.
+ * Native event tracker for requesting ad (OpenRTB Native 1.2, section 4.7).
+ * <p>
+ * In-app native ads, which the SDK returns as {@link PrebidNativeAd} and the app renders with its
+ * own views, fire only image-pixel ({@link EVENT_TRACKING_METHOD#IMAGE}) trackers for the
+ * {@link EVENT_TYPE#IMPRESSION} and {@link EVENT_TYPE#VIEWABLE_MRC50} events, once the ad view has
+ * been at least 50% visible for one second. JavaScript trackers ({@link EVENT_TRACKING_METHOD#JS})
+ * and the other events are not fired on that path, so request only
+ * {@link EVENT_TRACKING_METHOD#IMAGE} for in-app native ads. JavaScript trackers are tracked in
+ * <a href="https://github.com/prebid/prebid-mobile-android/issues/603">prebid-mobile-android#603</a>.
+ * <p>
+ * Native ads rendered by the Prebid Universal Creative in the ad server's web view handle
+ * trackers there, not in the SDK.
  */
 public class NativeEventTracker {
 
@@ -47,10 +58,17 @@ public class NativeEventTracker {
     }
 
     /**
-     * Event tracking method.
+     * Event tracking method. In-app native ads ({@link PrebidNativeAd}) support only {@link #IMAGE}.
      */
     public enum EVENT_TRACKING_METHOD {
+        /**
+         * Image pixel, requested with an HTTP GET. The only method {@link PrebidNativeAd} fires.
+         */
         IMAGE(1),
+        /**
+         * JavaScript tracker. Not executed for in-app native ads ({@link PrebidNativeAd}); such
+         * trackers are skipped.
+         */
         JS(2),
         CUSTOM(500);
         private int id;

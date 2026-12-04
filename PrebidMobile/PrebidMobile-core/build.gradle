@@ -19,6 +19,8 @@ android {
     }
     testOptions {
         unitTests.all {
+            // Robolectric loads Android resources for multiple API levels in this worker.
+            maxHeapSize = '2g'
             jvmArgs '--add-opens=java.base/java.lang=ALL-UNNAMED'
             systemProperty 'robolectric.invokedynamic.enable', 'false'
         }

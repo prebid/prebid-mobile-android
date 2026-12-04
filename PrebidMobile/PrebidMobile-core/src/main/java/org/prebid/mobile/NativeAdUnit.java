@@ -240,6 +240,13 @@ public class NativeAdUnit extends AdUnit {
         }
     }
 
+    /**
+     * Adds an event tracker to the native request.
+     * <p>
+     * For in-app native ads ({@link PrebidNativeAd}) the SDK fires only image-pixel impression
+     * trackers, so request {@link NativeEventTracker.EVENT_TRACKING_METHOD#IMAGE} only. See
+     * {@link NativeEventTracker}.
+     */
     public void addEventTracker(NativeEventTracker tracker) {
         nativeConfiguration.addEventTracker(tracker);
     }

@@ -249,7 +249,7 @@ public class PrebidWebViewBase extends FrameLayout implements PreloadManager.Pre
 
         int orientation = Configuration.ORIENTATION_UNDEFINED;
 
-        WindowManager windowManager = (WindowManager) getContext().getSystemService(Context.WINDOW_SERVICE);
+        WindowManager windowManager = Utils.getWindowManager(getContext());
         int screenWidth = Utils.getWindowWidth(windowManager);
         int screenHeight = Utils.getWindowHeight(windowManager);
 

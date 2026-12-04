@@ -19,6 +19,7 @@ package org.prebid.mobile.rendering.views.webview;
 import android.app.Activity;
 import android.content.Context;
 import android.os.Handler;
+import android.view.Display;
 import android.view.View;
 import android.widget.FrameLayout;
 import org.junit.Before;
@@ -33,6 +34,7 @@ import org.prebid.mobile.rendering.views.webview.mraid.JsExecutor;
 import org.prebid.mobile.test.utils.WhiteBox;
 import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
+import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
 import org.robolectric.annotation.LooperMode;
 
@@ -118,6 +120,20 @@ public class PrebidWebViewBaseTest {
         prebidWebViewBase.displayAdViewPlacement(mockWebViewBanner);
         verify(mockWebViewBanner, times(2)).getAdHeight();
         verify(mockWebViewBanner, times(2)).getAdWidth();
+    }
+
+    @Test
+    @Config(sdk = {31, 34})
+    public void displayAdViewPlacement_applicationContextDoesNotAccessWindowService() {
+        Context applicationContext = spy(RuntimeEnvironment.getApplication());
+        doReturn(applicationContext).when(applicationContext).getApplicationContext();
+        PrebidWebViewBase webView = new PrebidWebViewBase(applicationContext, mock(InterstitialManager.class));
+        clearInvocations(applicationContext);
+
+        webView.displayAdViewPlacement(mockWebViewBanner);
+
+        verify(applicationContext).createDisplayContext(any(Display.class));
+        verify(applicationContext, never()).getSystemService(Context.WINDOW_SERVICE);
     }
 
     @Test

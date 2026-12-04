@@ -37,11 +37,18 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.mockito.ArgumentCaptor;
 import org.prebid.mobile.api.data.BidInfo;
+import org.prebid.mobile.api.data.FetchDemandResult;
+import org.prebid.mobile.api.exceptions.AdException;
 import org.prebid.mobile.api.original.OnFetchDemandResult;
+import org.prebid.mobile.reflection.Reflection;
+import org.prebid.mobile.reflection.sdk.PrebidMobileReflection;
 import org.prebid.mobile.rendering.bidding.data.bid.BidResponse;
+import org.prebid.mobile.rendering.sdk.InitializationNotifier;
+import org.prebid.mobile.rendering.sdk.PrebidContextHolder;
 import org.prebid.mobile.test.utils.ResourceUtils;
 import org.prebid.mobile.testutils.BaseSetup;
 import org.robolectric.RobolectricTestRunner;
+import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
 import org.robolectric.util.ReflectionHelpers;
 
@@ -98,7 +105,7 @@ public class AdUnitTest {
     public void fetchDemandBidInfo_NativeAdUnit_CachesWinningBidOnce() throws IOException {
         NativeAdUnit adUnit = spy(new NativeAdUnit("configId"));
         Bundle adObject = new Bundle();
-        stubFetchDemandThroughBidListener(adUnit, adObject, createNativeBidResponse(adUnit));
+        stubFetchDemandThroughBidListener(adUnit, adObject, createBidResponse(adUnit));
         OnFetchDemandResult listener = mock(OnFetchDemandResult.class);
 
         adUnit.fetchDemandBidInfo(adObject, listener);
@@ -112,9 +119,44 @@ public class AdUnitTest {
     }
 
     @Test
+    public void fetchDemand_SdkInitializationInProgress_CompletesWithSdkNotInitialized() {
+        // initializeSdk() sets the context first, then completes in the background.
+        String previousHostUrl = Host.CUSTOM.getHostUrl();
+        PrebidMobile.setPrebidServerAccountId("accountId");
+        Host.createCustomHost("https://prebid.example/openrtb2/auction");
+        PrebidMobileReflection.setFlagsThatSdkIsNotInitialized();
+        PrebidContextHolder.setContext(RuntimeEnvironment.getApplication());
+        Reflection.setStaticVariableTo(InitializationNotifier.class, "initializationInProgress", true);
+        BannerAdUnit adUnit = new BannerAdUnit("configId", 320, 50);
+        OnFetchDemandResult listener = mock(OnFetchDemandResult.class);
+
+        try {
+            adUnit.fetchDemand(listener);
+        } finally {
+            PrebidMobileReflection.setFlagsThatSdkIsNotInitialized();
+            PrebidMobile.setPrebidServerAccountId("");
+            Host.createCustomHost(previousHostUrl);
+        }
+
+        assertEquals(ResultCode.SDK_NOT_INITIALIZED, captureBidInfo(listener).getResultCode());
+    }
+
+    @Test
+    public void convertToResultCode_SdkNotInitializedMessage_SdkNotInitialized() {
+        BannerAdUnit adUnit = new BannerAdUnit("configId", 320, 50);
+
+        ResultCode resultCode = adUnit.convertToResultCode(new AdException(
+                AdException.FAILED_TO_LOAD_BIDS,
+                FetchDemandResult.SDK_NOT_INITIALIZED_MESSAGE + " Initialization is still in progress."
+        ));
+
+        assertEquals(ResultCode.SDK_NOT_INITIALIZED, resultCode);
+    }
+
+    @Test
     public void fetchDemand_NativeAdUnitWithBidInfoListener_CachesWinningBidOnce() throws IOException {
         NativeAdUnit adUnit = spy(new NativeAdUnit("configId"));
-        stubFetchDemandThroughBidListener(adUnit, null, createNativeBidResponse(adUnit));
+        stubFetchDemandThroughBidListener(adUnit, null, createBidResponse(adUnit));
         OnFetchDemandResult listener = mock(OnFetchDemandResult.class);
 
         adUnit.fetchDemand(listener);
@@ -123,6 +165,30 @@ public class AdUnitTest {
         Map<String, String> cachedBids = ReflectionHelpers.getStaticField(CacheManager.class, "savedValues");
         assertEquals(1, cachedBids.size());
         assertTrue(cachedBids.containsKey(bidInfo.getNativeCacheId()));
+    }
+
+    @Test
+    public void fetchDemandBidInfo_ValidationFailsAfterEarlierResponse_DoesNotReportEarlierBid() throws IOException {
+        PrebidMobile.setPrebidServerAccountId("");
+        BannerAdUnit adUnit = new BannerAdUnit("configId", 320, 50);
+        adUnit.bidResponse = createBidResponse(adUnit);
+        OnFetchDemandResult listener = mock(OnFetchDemandResult.class);
+
+        adUnit.fetchDemandBidInfo(new Object(), listener);
+
+        assertResultCodeOnly(captureBidInfo(listener), ResultCode.INVALID_ACCOUNT_ID);
+    }
+
+    @Test
+    public void fetchDemandWithBidInfoListener_ValidationFailsAfterEarlierResponse_DoesNotReportEarlierBid() throws IOException {
+        PrebidMobile.setPrebidServerAccountId("");
+        BannerAdUnit adUnit = new BannerAdUnit("configId", 320, 50);
+        adUnit.bidResponse = createBidResponse(adUnit);
+        OnFetchDemandResult listener = mock(OnFetchDemandResult.class);
+
+        adUnit.fetchDemand(listener);
+
+        assertResultCodeOnly(captureBidInfo(listener), ResultCode.INVALID_ACCOUNT_ID);
     }
 
     @Test
@@ -166,11 +232,19 @@ public class AdUnitTest {
         }).when(adUnit).fetchDemand(eq(adObject), any(OnCompleteListener.class));
     }
 
-    private static BidResponse createNativeBidResponse(NativeAdUnit adUnit) throws IOException {
+    private static BidResponse createBidResponse(AdUnit adUnit) throws IOException {
         return new BidResponse(
                 ResourceUtils.convertResourceToString("BidResponseTest/keywords_all_with_cache_id.json"),
                 adUnit.getConfiguration()
         );
+    }
+
+    private static void assertResultCodeOnly(BidInfo bidInfo, ResultCode resultCode) {
+        assertEquals(resultCode, bidInfo.getResultCode());
+        assertNull(bidInfo.getTargetingKeywords());
+        assertNull(bidInfo.getPrice());
+        assertNull(bidInfo.getCreativeId());
+        assertNull(bidInfo.getRequestId());
     }
 
     private static BidInfo captureBidInfo(OnFetchDemandResult listener) {

@@ -21,6 +21,9 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.hardware.display.DisplayManager;
+import android.view.Display;
+import android.view.Surface;
 import org.junit.Assert;
 import org.junit.Before;
 import org.junit.Test;
@@ -66,6 +69,39 @@ public class OrientationBroadcastReceiverTest {
 
         orientationReceiver.onReceive(null, intent);
         verify(orientationReceiver, times(1)).setOrientationChanged(eq(false));
+    }
+
+    @Test
+    public void onReceive_readsRotationFromDisplayManager() throws IllegalAccessException {
+        Context applicationContext = mock(Context.class);
+        DisplayManager displayManager = mock(DisplayManager.class);
+        Display display = mock(Display.class);
+        when(applicationContext.getSystemService(Context.DISPLAY_SERVICE)).thenReturn(displayManager);
+        when(displayManager.getDisplay(Display.DEFAULT_DISPLAY)).thenReturn(display);
+        when(display.getRotation()).thenReturn(Surface.ROTATION_90);
+        WhiteBox.field(OrientationBroadcastReceiver.class, "applicationContext").set(orientationReceiver, applicationContext);
+        Intent intent = new Intent(Intent.ACTION_CONFIGURATION_CHANGED);
+
+        orientationReceiver.onReceive(null, intent);
+        verify(orientationReceiver).handleOrientationChange(Surface.ROTATION_90);
+
+        when(display.getRotation()).thenReturn(Surface.ROTATION_0);
+        orientationReceiver.onReceive(null, intent);
+        verify(orientationReceiver).handleOrientationChange(Surface.ROTATION_0);
+        verify(applicationContext, never()).getSystemService(Context.WINDOW_SERVICE);
+    }
+
+    @Test
+    public void onReceive_withoutPrimaryDisplayKeepsOrientation() throws IllegalAccessException {
+        Context applicationContext = mock(Context.class);
+        when(applicationContext.getSystemService(Context.DISPLAY_SERVICE)).thenReturn(mock(DisplayManager.class));
+        WhiteBox.field(OrientationBroadcastReceiver.class, "applicationContext").set(orientationReceiver, applicationContext);
+
+        orientationReceiver.onReceive(null, new Intent(Intent.ACTION_CONFIGURATION_CHANGED));
+
+        verify(orientationReceiver).setOrientationChanged(false);
+        verify(orientationReceiver, never()).handleOrientationChange(anyInt());
+        verify(applicationContext, never()).getSystemService(Context.WINDOW_SERVICE);
     }
 
     @Test

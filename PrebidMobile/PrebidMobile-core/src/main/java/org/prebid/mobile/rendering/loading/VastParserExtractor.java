@@ -27,6 +27,7 @@ import org.prebid.mobile.rendering.models.internal.VastExtractorResult;
 import org.prebid.mobile.rendering.networking.BaseNetworkTask;
 import org.prebid.mobile.rendering.networking.ResponseHandler;
 import org.prebid.mobile.rendering.networking.modelcontrollers.AsyncVastLoader;
+import org.prebid.mobile.rendering.networking.tracking.TrackingManager;
 import org.prebid.mobile.rendering.parser.AdResponseParserBase;
 import org.prebid.mobile.rendering.parser.AdResponseParserVast;
 import org.prebid.mobile.rendering.utils.helpers.Utils;
@@ -37,6 +38,8 @@ public class VastParserExtractor {
     private static final String TAG = VastParserExtractor.class.getSimpleName();
 
     public static final int WRAPPER_NESTING_LIMIT = 5;
+
+    static final String NO_ADS_MESSAGE = "VAST response has no ads";
 
     private final AsyncVastLoader asyncVastLoader = new AsyncVastLoader();
     @NonNull private final VastParserExtractor.Listener listener;
@@ -116,6 +119,20 @@ public class VastParserExtractor {
         }
 
         latestVastWrapperParser = adResponseParserVast;
+
+        // A response without ads, either the initial one or one after wrappers, ends the load.
+        // Report it to the <VAST>-level Error URI of every response in the chain, with the [ERRORCODE]
+        // macro replaced with 303 as VAST 4.3, section 2.3.6.4 asks for a no-ad response.
+        if (latestVastWrapperParser.hasNoAds()) {
+            for (String errorUrl : rootVastParser.getNoAdsErrorUrls()) {
+                TrackingManager.getInstance().fireEventTrackingURL(
+                        VASTErrorCodes.NO_AD_IN_WRAPPER_ERROR.replaceErrorCodeMacro(errorUrl));
+            }
+
+            final AdException adException = new AdException(AdException.INTERNAL_ERROR, NO_ADS_MESSAGE);
+            listener.onResult(createExtractorFailureResult(adException));
+            return;
+        }
 
         // Check if this response is a wrapper
         String vastUrl = latestVastWrapperParser.getVastUrl();
