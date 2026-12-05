@@ -98,14 +98,34 @@ public class AdWebViewClientTest {
     }
 
     @Test
-    public void onLoadResource_sameUrlLoadedAgain_opensOnlyOnce() {
+    public void onLoadResource_afterTheTapIsUsed_unrelatedLoadsAreNotClicks() {
         MraidEventsManager.MraidListener mockListener = mock(MraidEventsManager.MraidListener.class);
         WebViewBase mockWebView = clickedIFrameWebView(WebView.HitTestResult.SRC_ANCHOR_TYPE, mockListener);
+        boolean[] touched = trackTouches(mockWebView);
 
+        touched[0] = true;
         adWebViewClient.onLoadResource(mockWebView, TEST_URL);
+        // The creative keeps loading resources (next carousel image, a pixel) with no new tap.
+        // The hit test still reports the last touched anchor, so only the touch flag stops them.
+        adWebViewClient.onLoadResource(mockWebView, "https://creative.example/next.png");
+        adWebViewClient.onLoadResource(mockWebView, "https://tracker.example/pixel");
+
+        verify(mockListener, times(1)).openExternalLink(anyString());
+        verify(mockListener).openExternalLink(TEST_URL);
+    }
+
+    @Test
+    public void onLoadResource_secondTapOnTheSameLink_opensAgain() {
+        MraidEventsManager.MraidListener mockListener = mock(MraidEventsManager.MraidListener.class);
+        WebViewBase mockWebView = clickedIFrameWebView(WebView.HitTestResult.SRC_ANCHOR_TYPE, mockListener);
+        boolean[] touched = trackTouches(mockWebView);
+
+        touched[0] = true;
+        adWebViewClient.onLoadResource(mockWebView, TEST_URL);
+        touched[0] = true;
         adWebViewClient.onLoadResource(mockWebView, TEST_URL);
 
-        verify(mockListener, times(1)).openExternalLink(TEST_URL);
+        verify(mockListener, times(2)).openExternalLink(TEST_URL);
     }
 
     @Test
@@ -129,6 +149,20 @@ public class AdWebViewClientTest {
 
         verify(mockWebView, never()).stopLoading();
         verify(mockListener, never()).openExternalLink(anyString());
+    }
+
+    /**
+     * Backs isClicked()/setIsClicked() on the mock with real state, as WebViewBase's touch
+     * listener does, so a test can tell a new tap from a reused one.
+     */
+    private static boolean[] trackTouches(WebViewBase mockWebView) {
+        boolean[] touched = {false};
+        when(mockWebView.isClicked()).thenAnswer(invocation -> touched[0]);
+        doAnswer(invocation -> {
+            touched[0] = invocation.getArgument(0);
+            return null;
+        }).when(mockWebView).setIsClicked(anyBoolean());
+        return touched;
     }
 
     private static WebViewBase clickedIFrameWebView(int hitTestType, MraidEventsManager.MraidListener listener) {
