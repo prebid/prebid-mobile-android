@@ -257,6 +257,11 @@ public class UserConsentManager extends BaseManager {
      * gdprApplies=true         Yes, read IDFA             No, don’t read IDFA           No, don’t read IDFA
      * gdprApplies=undefined    Yes, read IDFA             No, don’t read IDFA           Yes, read IDFA
      * <p>
+     * gdprApplies and deviceAccessConsent are resolved separately: the publisher's value
+     * ({@link #setSubjectToGdpr(Boolean)}, {@link #setGdprPurposeConsents(String)}) if set,
+     * otherwise the CMP's ({@code IABTCF_gdprApplies}, {@code IABTCF_PurposeConsents}).
+     * This is the same gdprApplies value the request carries in regs.ext.gdpr.
+     * <p>
      * With {@link #setTrustGDPRApplies(boolean)} set, the gdprApplies=false row is "Yes" in every
      * column: TCF purposes do not govern a request when GDPR is known not to apply, and some CMPs
      * write an all-zero purpose string outside the EEA. The other rows are unchanged.
@@ -270,16 +275,8 @@ public class UserConsentManager extends BaseManager {
             return true;
         }
 
-        if (prebidGdpr2Subject != null && prebidGdpr2PurposeConsents != null && prebidGdpr2PurposeConsents.length() > 0) {
-            return checkDeviceDataAccess(
-                prebidGdpr2Subject.equals(Boolean.TRUE),
-                prebidGdpr2PurposeConsents.charAt(deviceConsentIndex) == '1'
-            );
-        }
-
-        Boolean gdprApplies = getRealSubjectToGdprBoolean();
-        Boolean deviceAccessConsent = getGdprPurposeConsent(realGdpr2PurposeConsents, deviceConsentIndex);
-        return checkDeviceDataAccess(gdprApplies, deviceAccessConsent);
+        // Each signal is resolved separately: the publisher's value first, then the CMP's.
+        return checkDeviceDataAccess(getSubjectToGdpr(), getGdprPurposeConsent(deviceConsentIndex));
     }
 
     private boolean checkDeviceDataAccess(
