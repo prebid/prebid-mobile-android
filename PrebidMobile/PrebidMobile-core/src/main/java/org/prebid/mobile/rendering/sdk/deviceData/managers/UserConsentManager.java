@@ -44,6 +44,7 @@ public class UserConsentManager extends BaseManager {
     private static String prebidGdpr2Consent;
     @Nullable
     private static String prebidGdpr2PurposeConsents;
+    private static boolean trustGDPRApplies = false;
 
     private int realGdpr2Subject = NOT_ASSIGNED;
     @Nullable
@@ -255,9 +256,19 @@ public class UserConsentManager extends BaseManager {
      * gdprApplies=false        Yes, read IDFA             No, don’t read IDFA           Yes, read IDFA
      * gdprApplies=true         Yes, read IDFA             No, don’t read IDFA           No, don’t read IDFA
      * gdprApplies=undefined    Yes, read IDFA             No, don’t read IDFA           Yes, read IDFA
+     * <p>
+     * With {@link #setTrustGDPRApplies(boolean)} set, the gdprApplies=false row is "Yes" in every
+     * column: TCF purposes do not govern a request when GDPR is known not to apply, and some CMPs
+     * write an all-zero purpose string outside the EEA. The other rows are unchanged.
      */
     public boolean canAccessDeviceData() {
         final int deviceConsentIndex = 0;
+
+        // The same resolved value the request carries in regs.ext.gdpr:
+        // the publisher's, or otherwise the CMP's.
+        if (trustGDPRApplies && Boolean.FALSE.equals(getSubjectToGdpr())) {
+            return true;
+        }
 
         if (prebidGdpr2Subject != null && prebidGdpr2PurposeConsents != null && prebidGdpr2PurposeConsents.length() > 0) {
             return checkDeviceDataAccess(
@@ -284,6 +295,18 @@ public class UserConsentManager extends BaseManager {
         }
 
         return Boolean.TRUE.equals(deviceAccessConsent);
+    }
+
+    /**
+     * When true, the SDK trusts the GDPR applicability signal: TCF Purpose 1 governs device
+     * data access only where GDPR applies. See {@link #canAccessDeviceData()}.
+     */
+    public static void setTrustGDPRApplies(boolean value) {
+        trustGDPRApplies = value;
+    }
+
+    public static boolean isTrustGDPRApplies() {
+        return trustGDPRApplies;
     }
 
 }
