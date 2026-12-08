@@ -123,10 +123,6 @@ public class AdWebViewClient extends WebViewClient {
                 // navigations the app starts with loadUrl(), so the landing page would
                 // open inside the ad and the click would never reach the browser.
                 view.stopLoading();
-                // One tap is one click. Without this the touch flag and the last hit test
-                // stay set, so the next resource the creative loads (a carousel image, a
-                // pixel) would open the browser and count a click with no new tap.
-                webViewBase.setIsClicked(false);
                 handleWebViewClick(url, webViewBase);
                 // Not added to urls: a later tap on the same link is a new click. Repeated
                 // loads of this navigation are already rejected by isClicked() above.
@@ -211,6 +207,10 @@ public class AdWebViewClient extends WebViewClient {
     }
 
     private void handleWebViewClick(String url, WebViewBase webViewBase) {
+        // One tap is one click, on the top-level and the iframe path alike. Without this the
+        // touch flag and the last hit test stay set, so the next resource the creative loads
+        // (a carousel image, a pixel) would open the browser and count a click with no new tap.
+        webViewBase.setIsClicked(false);
         urls.clear();
 
         loadingFinished = false;

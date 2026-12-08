@@ -115,6 +115,22 @@ public class AdWebViewClientTest {
     }
 
     @Test
+    public void onLoadResource_afterATopLevelClick_unrelatedLoadsAreNotClicks() {
+        MraidEventsManager.MraidListener mockListener = mock(MraidEventsManager.MraidListener.class);
+        WebViewBase mockWebView = clickedIFrameWebView(WebView.HitTestResult.SRC_ANCHOR_TYPE, mockListener);
+        boolean[] touched = trackTouches(mockWebView);
+
+        // A tap on a link in the main document (the markup also contains an iframe).
+        touched[0] = true;
+        adWebViewClient.shouldOverrideUrlLoading(mockWebView, "https://landing.example/top");
+        // The creative then loads another resource with no new tap.
+        adWebViewClient.onLoadResource(mockWebView, "https://tracker.example/pixel");
+
+        verify(mockListener, times(1)).openExternalLink(anyString());
+        verify(mockListener).openExternalLink("https://landing.example/top");
+    }
+
+    @Test
     public void onLoadResource_secondTapOnTheSameLink_opensAgain() {
         MraidEventsManager.MraidListener mockListener = mock(MraidEventsManager.MraidListener.class);
         WebViewBase mockWebView = clickedIFrameWebView(WebView.HitTestResult.SRC_ANCHOR_TYPE, mockListener);
