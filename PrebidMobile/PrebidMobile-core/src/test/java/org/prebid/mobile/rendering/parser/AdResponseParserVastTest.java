@@ -820,6 +820,38 @@ public class AdResponseParserVastTest {
         assertEquals(0, new AdResponseParserVast(inlineVast("")).getPlayableAdIndex());
     }
 
+    // VAST 4.3, section 3.19 falls back on stand-alone ads. An ad with a sequence is part of an ad pod.
+    @Test
+    public void canFallBackOnNoAd_needsStandAloneInLineAd() throws Exception {
+        String fallback = " fallbackOnNoAd=\"true\"";
+        assertFalse(new AdResponseParserVast(fallbackVast(fallback, inlineAd("pod", " sequence=\"1\"", true)))
+                .canFallBackOnNoAd());
+        assertTrue(new AdResponseParserVast(fallbackVast(fallback, inlineAd("zero", " sequence=\"0\"", true)))
+                .canFallBackOnNoAd());
+        assertTrue(new AdResponseParserVast(fallbackVast(fallback,
+                inlineAd("pod", " sequence=\"1\"", true) + inlineAd("standalone", "", false))).canFallBackOnNoAd());
+    }
+
+    // After a fallback, the ad to play is a stand-alone one: a playable ad of a pod that comes first is skipped,
+    // and without a playable stand-alone ad the error goes to the first stand-alone InLine ad.
+    @Test
+    public void fallBackOnNoAd_playsStandAloneAdOnly() throws Exception {
+        AdResponseParserVast parser = new AdResponseParserVast(fallbackVast(" fallbackOnNoAd=\"true\"",
+                inlineAd("pod", " sequence=\"1\"", true) + inlineAd("standalone", "", true)));
+        parser.setWrapper(new AdResponseParserVast(inlineVast("")));
+        assertEquals(1, parser.getPlayableAdIndex());
+
+        parser.fallBackOnNoAd();
+
+        assertNull(parser.getWrappedVASTXml());
+        assertEquals(2, parser.getPlayableAdIndex());
+
+        AdResponseParserVast unplayable = new AdResponseParserVast(fallbackVast(" fallbackOnNoAd=\"true\"",
+                inlineAd("pod", " sequence=\"2\"", false) + inlineAd("standalone", "", false)));
+        unplayable.fallBackOnNoAd();
+        assertEquals(2, unplayable.getPlayableAdIndex());
+    }
+
     // Wrapper limit: the Error URIs of the followed Wrapper of every response, the last one included,
     // without the <VAST>-level ones.
     @Test
@@ -851,6 +883,17 @@ public class AdResponseParserVastTest {
                + "</Wrapper></Ad>"
                + otherAds
                + "</VAST>";
+    }
+
+    private static String inlineAd(String id, String adAttributes, boolean playable) {
+        return "<Ad id=\"" + id + "\"" + adAttributes + "><InLine><AdSystem>test</AdSystem><AdTitle>test</AdTitle>"
+               + (playable
+                  ? "<Creatives><Creative><Linear><Duration>00:00:10</Duration><MediaFiles>"
+                    + "<MediaFile delivery=\"progressive\" type=\"video/mp4\" width=\"640\" height=\"480\">"
+                    + "<![CDATA[https://example.com/" + id + ".mp4]]></MediaFile>"
+                    + "</MediaFiles></Linear></Creative></Creatives>"
+                  : "")
+               + "</InLine></Ad>";
     }
 
     private static String wrapperVast(String errorElements) {

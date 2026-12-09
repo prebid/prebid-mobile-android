@@ -203,20 +203,16 @@ public class GetOriginalUrlTaskTest {
         assertEquals(false, success);
     }
 
+    // A short VAST body is no longer turned into an error, see BaseNetworkTask.onPostExecute().
     @Test
-    public void testEmptyVast() throws IOException {
+    public void testShortVastResponse_GoesToOnResponse() {
         server.enqueue(new MockResponse().setResponseCode(200).setBody("<VAST version=\"2.0\"></VAST>"));
 
         GetOriginalUrlTask baseNetworkTask = new GetOriginalUrlTask(baseResponseHandler);
+        baseNetworkTask.execute(params);
 
-        try {
-            baseNetworkTask.execute(params);
-        } catch (Exception e) {
-            e.printStackTrace();
-        }
-
-        assertEquals("Invalid VAST Response: less than 100 characters.", msg);
-        assertEquals(false, success);
+        assertEquals(true, success);
+        assertEquals(null, msg);
     }
 
     @Test

@@ -29,7 +29,7 @@ public class AsyncVastLoader {
     public void loadVast(String vastUrl, BaseResponseHandler responseHandler) {
         cancelTask();
 
-        BaseNetworkTask videoRequestTask = new BaseNetworkTask(responseHandler);
+        BaseNetworkTask videoRequestTask = new VastRequestTask(responseHandler);
         BaseNetworkTask.GetUrlParams params = Utils.parseUrl(vastUrl);
         params.userAgent = AppInfoManager.getUserAgent();
 
@@ -44,6 +44,20 @@ public class AsyncVastLoader {
     public void cancelTask() {
         if (videoRequestAsyncTask != null) {
             videoRequestAsyncTask.cancel(true);
+        }
+    }
+
+    // An ad server may answer a VASTAdTagURI with HTTP 204 when it has no ad. The handler gets it as a response
+    // with status code 204, see VastParserExtractor.
+    private static class VastRequestTask extends BaseNetworkTask {
+
+        VastRequestTask(BaseResponseHandler handler) {
+            super(handler);
+        }
+
+        @Override
+        protected boolean acceptsNoContent() {
+            return true;
         }
     }
 }

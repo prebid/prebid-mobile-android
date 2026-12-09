@@ -65,6 +65,9 @@ public class AdResponseParserVast extends AdResponseParserBase {
 
     private volatile AdResponseParserVast wrappedVASTXml;
 
+    // Set by fallBackOnNoAd(): the ad played is then a stand-alone one, see getPlayableAdIndex().
+    private boolean fellBackOnNoAd;
+
     private ArrayList<org.prebid.mobile.rendering.video.vast.Tracking> trackings;
     private ArrayList<ClickTracking> clickTrackings;
     private ArrayList<Impression> impressions;
@@ -254,13 +257,24 @@ public class AdResponseParserVast extends AdResponseParserBase {
 
     /**
      * Returns true if the Wrapper followed from this response has {@code fallbackOnNoAd="true"} and this response
-     * has an InLine ad to play instead when that Wrapper leads to no ad. VAST 4.3, section 3.19: "If true, the media
-     * player should select from any stand-alone ads available." The SDK follows one chain, so the ad it selects is
-     * the InLine ad of this response, see {@link #getPlayableAdIndex()}.
+     * has a stand-alone InLine ad to play instead when that Wrapper leads to no ad. VAST 4.3, section 3.19: "If true,
+     * the media player should select from any stand-alone ads available." An ad with a {@code sequence} is part of an
+     * ad pod, not a stand-alone ad. The SDK follows one chain, so the ad it selects is a stand-alone InLine ad of this
+     * response, see {@link #fallBackOnNoAd()}.
      */
     public boolean canFallBackOnNoAd() {
         Wrapper wrapper = getVastWrapper();
-        return wrapper != null && isTrue(wrapper.getFallbackOnNoAd()) && getFirstInLineAdIndex() >= 0;
+        return wrapper != null && isTrue(wrapper.getFallbackOnNoAd()) && getFirstInLineAdIndex(true) >= 0;
+    }
+
+    /**
+     * Ends the wrapper chain at this response, because the Wrapper followed from it led to no ad, see
+     * {@link #canFallBackOnNoAd()}. From then on, {@link #getPlayableAdIndex()} selects from the stand-alone ads of
+     * this response only.
+     */
+    public void fallBackOnNoAd() {
+        wrappedVASTXml = null;
+        fellBackOnNoAd = true;
     }
 
     // xs:boolean, which allows "1" as well.
@@ -392,31 +406,46 @@ public class AdResponseParserVast extends AdResponseParserBase {
     /**
      * Returns the index of the first ad of this response with a Linear creative that has a media file
      * the SDK can play. If there is none, the index of the first InLine ad, so that the error is reported to it,
-     * or 0 if there is no InLine ad either. A response that falls back on no ad still has its Wrapper ad,
-     * see {@link #canFallBackOnNoAd()}.
+     * or 0 if there is no InLine ad either. A response that fell back on no ad (see {@link #fallBackOnNoAd()})
+     * selects from its stand-alone ads only, and still has its Wrapper ad.
      */
     public int getPlayableAdIndex() {
         ArrayList<Ad> ads = vast.getAds();
         if (ads != null) {
             for (int i = 0; i < ads.size(); i++) {
-                if (findPlayableLinear(ads.get(i).getInline()) != null) {
+                Ad ad = ads.get(i);
+                if ((!fellBackOnNoAd || isStandAlone(ad)) && findPlayableLinear(ad.getInline()) != null) {
                     return i;
                 }
             }
         }
-        return Math.max(getFirstInLineAdIndex(), 0);
+        return Math.max(getFirstInLineAdIndex(fellBackOnNoAd), 0);
     }
 
-    private int getFirstInLineAdIndex() {
+    private int getFirstInLineAdIndex(boolean standAloneOnly) {
         ArrayList<Ad> ads = vast.getAds();
         if (ads != null) {
             for (int i = 0; i < ads.size(); i++) {
-                if (ads.get(i).getInline() != null) {
+                Ad ad = ads.get(i);
+                if (ad.getInline() != null && (!standAloneOnly || isStandAlone(ad))) {
                     return i;
                 }
             }
         }
         return -1;
+    }
+
+    // An ad of an ad pod has a sequence number. A stand-alone ad has none, or 0, as the iOS SDK reads it.
+    private static boolean isStandAlone(Ad ad) {
+        String sequence = ad.getSequence();
+        if (sequence == null || sequence.trim().isEmpty()) {
+            return true;
+        }
+        try {
+            return Integer.parseInt(sequence.trim()) == 0;
+        } catch (NumberFormatException e) {
+            return true;
+        }
     }
 
     // An ad may have several Linear creatives, and the first one may have no media file the SDK can play.

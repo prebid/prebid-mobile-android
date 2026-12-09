@@ -388,6 +388,83 @@ public class VastParserExtractorTest {
                 parsers[0].getErrorUrls(parsers[0], 1));
     }
 
+    // VAST 4.3, section 3.19 falls back on stand-alone ads: the ad of a pod next to the fallback Wrapper is skipped,
+    // and the stand-alone InLine ad after it is played.
+    @Test
+    public void extractNoAdsAfterFallbackWrapper_PlayStandAloneAdNotPodAd() {
+        String vast = "<VAST version=\"4.3\">"
+                + fallbackWrapperAd("http://wrapper/empty", "http://error/wrapper?code=[ERRORCODE]")
+                + inlineAd("2").replace("<Ad id=\"2\">", "<Ad id=\"2\" sequence=\"1\">")
+                + inlineAd("3")
+                + "</VAST>";
+        try (MockedStatic<ServerConnection> serverConnection = mockStatic(ServerConnection.class)) {
+            vastParserExtractor.extract(vast);
+            respondToWrapper("http://wrapper/empty", "<VAST version=\"4.3\"/>");
+
+            serverConnection.verify(() -> ServerConnection.fireAndForget("http://error/wrapper?code=303"));
+            serverConnection.verifyNoMoreInteractions();
+        }
+
+        assertInlineAdToPlay(assertSuccess(), 2, "3");
+    }
+
+    // With only an ad of a pod next to it, the fallback Wrapper can't fall back, so the load fails as without
+    // fallbackOnNoAd.
+    @Test
+    public void extractNoAdsAfterFallbackWrapperWithPodAdOnly_NotifyFailure() {
+        String vast = "<VAST version=\"4.3\">"
+                + error("http://error/root?code=[ERRORCODE]")
+                + fallbackWrapperAd("http://wrapper/empty", "http://error/wrapper?code=[ERRORCODE]")
+                + inlineAd("2").replace("<Ad id=\"2\">", "<Ad id=\"2\" sequence=\"1\">")
+                + "</VAST>";
+        try (MockedStatic<ServerConnection> serverConnection = mockStatic(ServerConnection.class)) {
+            vastParserExtractor.extract(vast);
+            respondToWrapper("http://wrapper/empty", "<VAST version=\"4.3\"/>");
+
+            serverConnection.verify(() -> ServerConnection.fireAndForget("http://error/root?code=303"));
+            serverConnection.verify(() -> ServerConnection.fireAndForget("http://error/wrapper?code=303"));
+            serverConnection.verifyNoMoreInteractions();
+        }
+        assertNoAdsFailure();
+    }
+
+    // HTTP 204 to the VASTAdTagURI is a response without ads: the chain gets 303 and the load fails.
+    @Test
+    public void extractNoContentAfterWrapper_FireErrorUrlsAndNotifyFailure() {
+        String vast = "<VAST version=\"4.3\">"
+                + error("http://error/root?code=[ERRORCODE]")
+                + wrapperAd("http://wrapper/empty", "http://error/wrapper?code=[ERRORCODE]")
+                + "</VAST>";
+        try (MockedStatic<ServerConnection> serverConnection = mockStatic(ServerConnection.class)) {
+            vastParserExtractor.extract(vast);
+            respondToWrapper("http://wrapper/empty", 204, "");
+
+            serverConnection.verify(() -> ServerConnection.fireAndForget("http://error/root?code=303"));
+            serverConnection.verify(() -> ServerConnection.fireAndForget("http://error/wrapper?code=303"));
+            serverConnection.verifyNoMoreInteractions();
+        }
+        assertNoAdsFailure();
+    }
+
+    // HTTP 204 to the VASTAdTagURI of a fallback Wrapper: the InLine ad next to it is played.
+    @Test
+    public void extractNoContentAfterFallbackWrapper_PlayOtherAd() {
+        String vast = "<VAST version=\"4.3\">"
+                + error("http://error/root?code=[ERRORCODE]")
+                + fallbackWrapperAd("http://wrapper/empty", "http://error/wrapper?code=[ERRORCODE]")
+                + inlineAd("2")
+                + "</VAST>";
+        try (MockedStatic<ServerConnection> serverConnection = mockStatic(ServerConnection.class)) {
+            vastParserExtractor.extract(vast);
+            respondToWrapper("http://wrapper/empty", 204, "");
+
+            serverConnection.verify(() -> ServerConnection.fireAndForget("http://error/wrapper?code=303"));
+            serverConnection.verifyNoMoreInteractions();
+        }
+
+        assertInlineAdToPlay(assertSuccess(), 1, "2");
+    }
+
     // VAST 4.3, section 2.3.5.1: at the wrapper limit every Wrapper in the chain gets 302, the one that is not
     // followed included. <VAST>-level Errors are not requested. The sixth response is never requested.
     @Test
@@ -465,10 +542,15 @@ public class VastParserExtractorTest {
     }
 
     private void respondToWrapper(String url, String xml) {
+        respondToWrapper(url, 200, xml);
+    }
+
+    private void respondToWrapper(String url, int statusCode, String body) {
         ArgumentCaptor<ResponseHandler> responseHandler = ArgumentCaptor.forClass(ResponseHandler.class);
         verify(mockAsyncVastLoader).loadVast(eq(url), responseHandler.capture());
         BaseNetworkTask.GetUrlResult response = new BaseNetworkTask.GetUrlResult();
-        response.responseString = xml;
+        response.statusCode = statusCode;
+        response.responseString = body;
         responseHandler.getValue().onResponse(response);
     }
 

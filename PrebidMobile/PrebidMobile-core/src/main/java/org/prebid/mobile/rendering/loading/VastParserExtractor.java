@@ -34,6 +34,7 @@ import org.prebid.mobile.rendering.parser.AdResponseParserVast;
 import org.prebid.mobile.rendering.utils.helpers.Utils;
 import org.prebid.mobile.rendering.video.vast.VASTErrorCodes;
 
+import java.net.HttpURLConnection;
 import java.util.List;
 
 public class VastParserExtractor {
@@ -43,6 +44,10 @@ public class VastParserExtractor {
     public static final int WRAPPER_NESTING_LIMIT = 5;
 
     static final String NO_ADS_MESSAGE = "VAST response has no ads";
+
+    // An HTTP 204 (No Content) answer to a VASTAdTagURI is read as this VAST response without ads, so it is reported
+    // with 303 and can fall back on no ad, like an empty <VAST/>.
+    private static final String NO_CONTENT_VAST = "<VAST version=\"4.3\"/>";
 
     private final AsyncVastLoader asyncVastLoader = new AsyncVastLoader();
     @NonNull private final VastParserExtractor.Listener listener;
@@ -55,6 +60,11 @@ public class VastParserExtractor {
     private final ResponseHandler responseHandler = new ResponseHandler() {
         @Override
         public void onResponse(BaseNetworkTask.GetUrlResult response) {
+            if (response.statusCode == HttpURLConnection.HTTP_NO_CONTENT) {
+                LogUtil.debug(TAG, "VAST Wrapper request answered with HTTP 204, no ads");
+                performVastUnwrap(NO_CONTENT_VAST);
+                return;
+            }
             performVastUnwrap(response.responseString);
         }
 
@@ -168,12 +178,12 @@ public class VastParserExtractor {
         }
 
         // A Wrapper with fallbackOnNoAd="true" led to no ad (VAST 4.3, section 3.19). Report the no-ad response and
-        // the wrappers up to and including the fallback one, then play an InLine ad of the response that contains
-        // that Wrapper. That response and the ones above it are not reported, because an ad is still played.
+        // the wrappers up to and including the fallback one, then play a stand-alone InLine ad of the response that
+        // contains that Wrapper. That response and the ones above it are not reported, because an ad is still played.
         fireErrorUrls(fallbackParser.getWrappedNoAdsErrorUrls(), VASTErrorCodes.NO_AD_IN_WRAPPER_ERROR);
 
-        LogUtil.debug(TAG, "VAST Wrapper led to no ad, falling back on an InLine ad of its response");
-        fallbackParser.setWrapper(null);
+        LogUtil.debug(TAG, "VAST Wrapper led to no ad, falling back on a stand-alone InLine ad of its response");
+        fallbackParser.fallBackOnNoAd();
         latestVastWrapperParser = fallbackParser;
         final AdResponseParserBase[] parserArray = {rootVastParser, latestVastWrapperParser};
         listener.onResult(new VastExtractorResult(parserArray));
