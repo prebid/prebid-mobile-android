@@ -51,6 +51,11 @@ public class AdInterstitialDialog extends AdBaseDialog {
     private RewardedCustomTimer timer;
     @Nullable
     private FragmentManager.FragmentLifecycleCallbacks lifecycleListener;
+    /**
+     * True while the rewarded close button waits for the reward rules. MRAID creatives run {@link #init()} again
+     * after the expand properties arrive, and it must not show the button early.
+     */
+    private boolean closeButtonWaitsForReward;
 
     /**
      * @param context                  activity context.
@@ -108,6 +113,14 @@ public class AdInterstitialDialog extends AdBaseDialog {
         cleanup();
     }
 
+    @Override
+    protected void init() {
+        super.init();
+        if (closeButtonWaitsForReward) {
+            changeCloseViewVisibility(View.GONE);
+        }
+    }
+
 
     @VisibleForTesting
     protected void setUpCloseButtonTask() {
@@ -124,6 +137,7 @@ public class AdInterstitialDialog extends AdBaseDialog {
 
             setBackgroundListener();
             if (!config.getHasEndCard()) {
+                closeButtonWaitsForReward = true;
                 changeCloseViewVisibility(View.GONE);
             }
 
@@ -259,18 +273,19 @@ public class AdInterstitialDialog extends AdBaseDialog {
     private static class DisplayCloseButtonRunnable implements Runnable {
 
         private final boolean autoClose;
-        private final WeakReference<AdBaseDialog> dialogReference;
+        private final WeakReference<AdInterstitialDialog> dialogReference;
 
-        public DisplayCloseButtonRunnable(AdBaseDialog dialog, boolean autoClose) {
+        public DisplayCloseButtonRunnable(AdInterstitialDialog dialog, boolean autoClose) {
             this.dialogReference = new WeakReference<>(dialog);
             this.autoClose = autoClose;
         }
 
         @Override
         public void run() {
-            AdBaseDialog dialog = dialogReference.get();
+            AdInterstitialDialog dialog = dialogReference.get();
             if (dialog == null) return;
 
+            dialog.closeButtonWaitsForReward = false;
             dialog.changeCloseViewVisibility(View.VISIBLE);
             if (autoClose) {
                 dialog.handleCloseClick();
