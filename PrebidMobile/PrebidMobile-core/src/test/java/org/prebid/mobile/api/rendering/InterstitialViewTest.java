@@ -185,6 +185,41 @@ public class InterstitialViewTest {
         verify(mockAdViewManager, never()).trackVideoEvent(VideoAdEvent.Event.AD_MUTE);
     }
 
+    @Test
+    public void skipButtonEvent_TrackVastSkip() throws Exception {
+        invokeHandleDialogEvent(DialogEventListener.EventType.SKIP);
+
+        verify(mockAdViewManager).trackVideoEvent(VideoAdEvent.Event.AD_SKIP);
+        verify(mockAdViewManager, never()).resetTransactionState();
+    }
+
+    @Test
+    public void closedEvent_VideoClosedToShowEndCard_TrackNothingAndKeepAdOpen() throws Exception {
+        InterstitialViewListener mockListener = mock(InterstitialViewListener.class);
+        spyBidInterstitialView.setInterstitialViewListener(mockListener);
+        when(mockAdViewManager.isInterstitialClosed()).thenReturn(true);
+
+        invokeHandleDialogEvent(DialogEventListener.EventType.CLOSED);
+
+        // The close of the end card that follows is the close of the ad, and it requests closeLinear and close.
+        verify(mockAdViewManager, never()).trackVideoEvent(any());
+        verify(mockAdViewManager, never()).resetTransactionState();
+        verify(mockListener, never()).onAdClosed(any());
+    }
+
+    @Test
+    public void closedEvent_AdClosed_ResetAndNotifyListener() throws Exception {
+        InterstitialViewListener mockListener = mock(InterstitialViewListener.class);
+        spyBidInterstitialView.setInterstitialViewListener(mockListener);
+        when(mockAdViewManager.isInterstitialClosed()).thenReturn(false);
+
+        invokeHandleDialogEvent(DialogEventListener.EventType.CLOSED);
+
+        verify(mockAdViewManager).resetTransactionState();
+        verify(mockListener).onAdClosed(spyBidInterstitialView);
+        verify(mockAdViewManager, never()).trackVideoEvent(any());
+    }
+
     private void invokeHandleDialogEvent(DialogEventListener.EventType eventType) throws Exception {
         WhiteBox.method(InterstitialView.class, "handleDialogEvent", DialogEventListener.EventType.class)
                 .invoke(spyBidInterstitialView, eventType);
