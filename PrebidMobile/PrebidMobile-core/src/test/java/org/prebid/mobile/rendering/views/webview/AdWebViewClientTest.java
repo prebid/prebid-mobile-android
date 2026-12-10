@@ -184,6 +184,7 @@ public class AdWebViewClientTest {
     public void onLoadResource_tapOnAJavascriptLink_nextLoadIsNotAClick() {
         MraidEventsManager.MraidListener mockListener = mock(MraidEventsManager.MraidListener.class);
         WebViewBase mockWebView = clickedIFrameWebView(WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE, mockListener);
+        // Chromium doesn't report javascript: links as anchors, so this is a guard, not a device case.
         when(mockWebView.getTouchedLinkHref()).thenReturn("javascript:void(0)");
 
         adWebViewClient.onLoadResource(mockWebView, "https://creative.example/next.png");

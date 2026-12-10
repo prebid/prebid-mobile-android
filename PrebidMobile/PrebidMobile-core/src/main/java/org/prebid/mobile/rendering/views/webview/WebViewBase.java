@@ -58,6 +58,9 @@ public class WebViewBase extends AdWebView implements AdAssetsLoadedListener {
 
     private String targetUrl;
 
+    // Target for requestFocusNodeHref. Its messages need no handling, only a target to be sent to.
+    private Handler hrefHandler;
+
     public WebViewBase(
             Context context,
             String html,
@@ -192,13 +195,20 @@ public class WebViewBase extends AdWebView implements AdAssetsLoadedListener {
      * Returns the absolute href of the link under the last touch, or {@code null} if the touch
      * was not on a link. Works for a text link and a link around an image alike.
      * <p>
+     * The href is a snapshot that WebView takes when the finger goes down (and updates when the
+     * tap moves focus to the link), not when the page navigates. If the creative rewrites the
+     * href later, for example in onclick, this returns the old value.
+     * <p>
      * WebView fills the message's data before it posts the message, so the href can be read
      * right after the call. The data bundle is taken before the call so that the read does not
      * depend on when the message is handled and recycled.
      */
     @Nullable
-    public String getTouchedLinkHref() {
-        Message message = Message.obtain(new Handler(Looper.getMainLooper()));
+    String getTouchedLinkHref() {
+        if (hrefHandler == null) {
+            hrefHandler = new Handler(Looper.getMainLooper());
+        }
+        Message message = Message.obtain(hrefHandler);
         Bundle data = message.getData();
         requestFocusNodeHref(message);
         return data.getString("url");

@@ -201,9 +201,14 @@ public class AdWebViewClient extends WebViewClient {
      * Returns true when {@code url} is where the touched link points.
      * <p>
      * The touch flag and an anchor hit test alone don't tie a load to the tap. A tap on a link
-     * that doesn't navigate ({@code href="#"}, {@code javascript:}), a link whose onclick fires a
-     * tracking pixel, or a long-press leave both set, and the next resource the creative loads
+     * that doesn't navigate ({@code href="#"}), a link whose onclick fires a tracking pixel, or a
+     * long-press leave both set, and the next resource the creative loads
      * (a carousel image, the pixel) would be opened in the browser and counted as the click.
+     * <p>
+     * Limitation: the href is taken when the finger goes down. A creative that changes where the
+     * link goes after that ({@code onclick="this.href=clickTag"}, {@code location.href=...} from
+     * an {@code href="#"} link, a timestamp added in onclick) is not matched, so that navigation
+     * loads inside the ad and no click is counted. A false click is the worse error for an ad.
      */
     private static boolean isTouchedLinkNavigation(WebViewBase view, String url) {
         WebView.HitTestResult hitTestResult = view.getHitTestResult();
