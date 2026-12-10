@@ -181,6 +181,34 @@ public class WebViewBaseTest {
     }
 
     @Test
+    public void touch_tap_marksTheAdClicked() {
+        webViewBase.loadAd();
+
+        dispatchTouch(MotionEvent.ACTION_DOWN);
+        assertTrue(webViewBase.isClicked());
+
+        dispatchTouch(MotionEvent.ACTION_UP);
+        assertTrue(webViewBase.isClicked());
+    }
+
+    @Test
+    public void touch_gestureTakenOverByParent_isNotAClick() {
+        webViewBase.loadAd();
+
+        dispatchTouch(MotionEvent.ACTION_DOWN);
+        dispatchTouch(MotionEvent.ACTION_CANCEL);
+
+        assertFalse(webViewBase.isClicked());
+    }
+
+    private void dispatchTouch(int action) {
+        long now = SystemClock.uptimeMillis();
+        MotionEvent event = MotionEvent.obtain(now, now, action, 0f, 0f, 0);
+        webViewBase.dispatchTouchEvent(event);
+        event.recycle();
+    }
+
+    @Test
     public void getParentContainerTest(){
         FrameLayout parentLayout = new FrameLayout(context);
         parentLayout.addView(webViewBase);
