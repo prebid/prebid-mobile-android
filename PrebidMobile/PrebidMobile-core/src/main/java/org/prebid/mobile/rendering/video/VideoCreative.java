@@ -197,7 +197,10 @@ public class VideoCreative extends VideoCreativeProtocol
 
     @Override
     public void pause() {
-        if (videoCreativeView != null && videoCreativeView.isPlaying()) {
+        // Right after display() the player is still preparing, so it isn't playing yet, but it starts on its own
+        // once it is ready. A pause in that window (the banner left the screen, the window lost focus) must stop
+        // it as well, or the video plays while the caller holds it as paused.
+        if (videoCreativeView != null && videoCreativeView.isPlaybackActive()) {
             videoCreativeView.pause();
         }
     }

@@ -18,6 +18,10 @@ package org.prebid.mobile.rendering.video;
 
 import android.app.Activity;
 import android.content.Context;
+import android.net.Uri;
+import androidx.media3.common.Player;
+import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.exoplayer.source.MediaSource;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
@@ -30,6 +34,7 @@ import org.prebid.mobile.configuration.AdUnitConfiguration;
 import org.prebid.mobile.reflection.Reflection;
 import org.prebid.mobile.rendering.listeners.CreativeViewListener;
 import org.prebid.mobile.rendering.models.AbstractCreative;
+import org.prebid.mobile.rendering.models.ViewPool;
 import org.prebid.mobile.rendering.models.internal.InternalPlayerState;
 import org.prebid.mobile.rendering.networking.tracking.TrackingManager;
 import org.prebid.mobile.rendering.session.manager.OmAdSessionManager;
@@ -62,6 +67,7 @@ public class VideoCreativeTest {
     @Mock private VideoCreativeView mockVideoCreativeView;
 
     private VideoCreative videoCreative;
+    private CreativeViewListener creativeViewListener;
 
     @Before
     public void setUp() throws Exception {
@@ -457,6 +463,91 @@ public class VideoCreativeTest {
         } finally {
             creative.destroy();
         }
+    }
+
+    @Test
+    public void pause_PlayerStillPreparing_StopsPlayerAndTracksPause() throws Exception {
+        ExoPlayer mockPlayer = useRealCreativeViewWithMockPlayer();
+        // Right after display() the player prepares the media file: it isn't playing yet,
+        // but it would start on its own once it is ready
+        when(mockPlayer.isPlaying()).thenReturn(false);
+        when(mockPlayer.getPlaybackState()).thenReturn(Player.STATE_BUFFERING);
+
+        videoCreative.pause();
+
+        verify(mockPlayer).stop();
+        verify(mockModel).trackVideoEvent(VideoAdEvent.Event.AD_PAUSE);
+        verify(creativeViewListener).creativePaused(videoCreative);
+    }
+
+    @Test
+    public void pause_Playing_StopsPlayerAndTracksPause() throws Exception {
+        ExoPlayer mockPlayer = useRealCreativeViewWithMockPlayer();
+        when(mockPlayer.isPlaying()).thenReturn(true);
+        when(mockPlayer.getPlaybackState()).thenReturn(Player.STATE_READY);
+
+        videoCreative.pause();
+
+        verify(mockPlayer).stop();
+        verify(mockModel).trackVideoEvent(VideoAdEvent.Event.AD_PAUSE);
+        verify(creativeViewListener).creativePaused(videoCreative);
+    }
+
+    @Test
+    public void pause_AlreadyPausedOrFinished_DoesNothing() throws Exception {
+        ExoPlayer mockPlayer = useRealCreativeViewWithMockPlayer();
+
+        // A paused player is stopped, which leaves it idle
+        when(mockPlayer.getPlaybackState()).thenReturn(Player.STATE_IDLE);
+        videoCreative.pause();
+
+        when(mockPlayer.getPlaybackState()).thenReturn(Player.STATE_ENDED);
+        videoCreative.pause();
+
+        verify(mockPlayer, never()).stop();
+        verify(mockModel, never()).trackVideoEvent(VideoAdEvent.Event.AD_PAUSE);
+        verify(creativeViewListener, never()).creativePaused(any());
+    }
+
+    @Test
+    public void resume_AfterPauseWhilePreparing_PreparesPlayerAgainAndTracksResume() throws Exception {
+        ExoPlayer mockPlayer = useRealCreativeViewWithMockPlayer();
+        when(mockPlayer.getPlaybackState()).thenReturn(Player.STATE_BUFFERING);
+        videoCreative.pause();
+
+        // stop() leaves the player idle, at the position it reached
+        when(mockPlayer.getPlaybackState()).thenReturn(Player.STATE_IDLE);
+        when(mockPlayer.getContentPosition()).thenReturn(0L);
+
+        videoCreative.resume();
+
+        verify(mockPlayer).setMediaSource(any(MediaSource.class), eq(false));
+        verify(mockPlayer).prepare();
+        verify(mockModel).trackVideoEvent(VideoAdEvent.Event.AD_RESUME);
+        verify(creativeViewListener).creativeResumed(videoCreative);
+    }
+
+    /**
+     * Gives the creative a real {@link VideoCreativeView} whose {@link ExoPlayerView} plays through a mock player,
+     * so a test sets the player state that {@link VideoCreative#pause()} and {@link VideoCreative#resume()} see.
+     */
+    private ExoPlayer useRealCreativeViewWithMockPlayer() throws Exception {
+        // The pool hands out views left by other tests, which may be bound to another creative or not be a player
+        ViewPool.getInstance().clear();
+
+        AdUnitConfiguration configuration = new AdUnitConfiguration();
+        when(mockModel.getAdConfiguration()).thenReturn(configuration);
+        creativeViewListener = mock(CreativeViewListener.class);
+        videoCreative.setCreativeViewListener(creativeViewListener);
+
+        VideoCreativeView realVideoCreativeView = new VideoCreativeView(context, videoCreative, configuration);
+        realVideoCreativeView.setVideoUri(Uri.EMPTY);
+        videoCreative.setCreativeView(realVideoCreativeView);
+        videoCreative.videoCreativeView = realVideoCreativeView;
+
+        ExoPlayer mockPlayer = mock(ExoPlayer.class);
+        WhiteBox.field(ExoPlayerView.class, "player").set(realVideoCreativeView.getVideoPlayerView(), mockPlayer);
+        return mockPlayer;
     }
 
     private VideoCreative createCreativeWithVastMuteUrls(
