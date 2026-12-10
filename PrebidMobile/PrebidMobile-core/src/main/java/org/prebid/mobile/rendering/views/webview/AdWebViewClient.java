@@ -113,9 +113,7 @@ public class AdWebViewClient extends WebViewClient {
             // Need to check webViewBase.containsIFrame() because displayed ad could contain another
             // injected script (for example OpenMeasurement) that initializes own resources.
             // Otherwise, we could get an error: jira/browse/MOBILE-5100
-            if (webViewBase.containsIFrame() && webViewBase.isClicked() && !urls.contains(url) && view.getHitTestResult() != null && (view.getHitTestResult()
-                                                                                                                                          .getType() == SRC_ANCHOR_TYPE || view.getHitTestResult()
-                                                                                                                                                                               .getType() == SRC_IMAGE_ANCHOR_TYPE)) {
+            if (webViewBase.containsIFrame() && webViewBase.isClicked() && !urls.contains(url) && isTouchedLinkNavigation(webViewBase, url)) {
 
                 // The tap navigated the ad's iframe. Stop that navigation and treat it as
                 // the click directly. Re-loading the URL into the WebView and waiting for
@@ -198,6 +196,32 @@ public class AdWebViewClient extends WebViewClient {
         return false;
     }
 
+
+    /**
+     * Returns true when {@code url} is where the touched link points.
+     * <p>
+     * The touch flag and an anchor hit test alone don't tie a load to the tap. A tap on a link
+     * that doesn't navigate ({@code href="#"}, {@code javascript:}), a link whose onclick fires a
+     * tracking pixel, or a long-press leave both set, and the next resource the creative loads
+     * (a carousel image, the pixel) would be opened in the browser and counted as the click.
+     */
+    private static boolean isTouchedLinkNavigation(WebViewBase view, String url) {
+        WebView.HitTestResult hitTestResult = view.getHitTestResult();
+        if (url == null || hitTestResult == null) {
+            return false;
+        }
+        int type = hitTestResult.getType();
+        if (type != SRC_ANCHOR_TYPE && type != SRC_IMAGE_ANCHOR_TYPE) {
+            return false;
+        }
+        String href = view.getTouchedLinkHref();
+        return href != null && withoutFragment(url).equals(withoutFragment(href));
+    }
+
+    private static String withoutFragment(String url) {
+        int hash = url.indexOf('#');
+        return hash < 0 ? url : url.substring(0, hash);
+    }
 
     private void reloadUrl(WebView view, String s) {
         view.stopLoading();
