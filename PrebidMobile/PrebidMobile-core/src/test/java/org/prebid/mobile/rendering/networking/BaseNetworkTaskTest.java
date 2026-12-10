@@ -253,21 +253,45 @@ public class BaseNetworkTaskTest {
         Assert.assertEquals(false, success);
     }
 
+    // A short VAST response without ads is a valid answer (VAST 4.3, section 2.3.6.4), so it goes to onResponse.
     @Test
-    public void testEmptyVast() throws IOException {
-        server.enqueue(new MockResponse().setResponseCode(200).setBody("<VAST version=\"2.0\"></VAST>"));
+    public void testShortVastResponse_GoesToOnResponse() {
+        server.enqueue(new MockResponse().setResponseCode(200).setBody("<VAST version=\"4.3\"/>"));
 
         BaseNetworkTask baseNetworkTask = new BaseNetworkTask(baseResponseHandler);
+        baseNetworkTask.execute(params);
 
-        try {
-            baseNetworkTask.execute(params);
-        }
-        catch (Exception e) {
-            e.printStackTrace();
-        }
+        Assert.assertTrue(success);
+        Assert.assertEquals("<VAST version=\"4.3\"/>", response.responseString);
+        Assert.assertNull(msg);
+    }
 
-        Assert.assertEquals("Invalid VAST Response: less than 100 characters.", msg);
-        Assert.assertEquals(false, success);
+    @Test
+    public void test204_IsErrorByDefault() {
+        server.enqueue(new MockResponse().setResponseCode(204));
+
+        BaseNetworkTask baseNetworkTask = new BaseNetworkTask(baseResponseHandler);
+        baseNetworkTask.execute(params);
+
+        Assert.assertFalse(success);
+        Assert.assertEquals("Response code 204. No bids.", exception.getMessage());
+    }
+
+    @Test
+    public void test204_AcceptsNoContent_GoesToOnResponse() {
+        server.enqueue(new MockResponse().setResponseCode(204));
+
+        BaseNetworkTask baseNetworkTask = new BaseNetworkTask(baseResponseHandler) {
+            @Override
+            protected boolean acceptsNoContent() {
+                return true;
+            }
+        };
+        baseNetworkTask.execute(params);
+
+        Assert.assertTrue(success);
+        Assert.assertEquals(204, response.statusCode);
+        Assert.assertEquals("", response.responseString);
     }
 
     @Test

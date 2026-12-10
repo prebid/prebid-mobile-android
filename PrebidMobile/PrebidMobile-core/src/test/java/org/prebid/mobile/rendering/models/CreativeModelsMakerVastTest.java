@@ -465,6 +465,37 @@ public class CreativeModelsMakerVastTest {
         verify(mockTrackingManager).fireEventTrackingURLs(Arrays.asList("https://example.com/error/1?code=403"));
     }
 
+    // After a fallbackOnNoAd Wrapper led to no ad, the extractor ends the chain at the response that contains it
+    // and the InLine ad next to it is played. The Wrapper ad's trackers are not used.
+    @Test
+    public void testMakeModels_fallbackResponse_playsInLineAd() throws Exception {
+        String xml = vast(wrapperAd("w"), inlineAd("2", linear("mp4", "video/mp4", "00:00:15", 640, 480)));
+
+        CreativeModelsMaker.Result result = makeModels(xml);
+
+        VideoCreativeModel videoModel = (VideoCreativeModel) result.creativeModels.get(0);
+        assertEquals("https://example.com/mp4.media", videoModel.getMediaUrl());
+        assertEquals(15_000, videoModel.getMediaDuration());
+        HashMap<VideoAdEvent.Event, ArrayList<String>> videoEventUrls = videoModel.getVideoEventUrls();
+        assertEquals(Arrays.asList("https://example.com/imp/2"), videoEventUrls.get(AD_IMPRESSION));
+        assertEquals(Arrays.asList("https://example.com/mp4/start"), videoEventUrls.get(VideoAdEvent.Event.AD_START));
+        assertEquals(Arrays.asList("https://example.com/error/2"), videoEventUrls.get(VideoAdEvent.Event.AD_ERROR));
+    }
+
+    // The same without a playable Linear: 403 goes to the InLine ad, not to the Wrapper ad before it.
+    @Test
+    public void testMakeModels_fallbackResponseWithoutSupportedMedia_reportsInLineAd() throws Exception {
+        TrackingManager mockTrackingManager = mock(TrackingManager.class);
+        WhiteBox.setStaticVariableTo(TrackingManager.class, "sInstance", mockTrackingManager);
+        AdResponseParserVast parser = new AdResponseParserVast(
+                vast(wrapperAd("w"), inlineAd("2", linear("vpaid", "application/javascript", "00:00:10", 640, 480))));
+
+        new CreativeModelsMakerVast(null, mockListener).makeModels(adConfiguration, parser, parser);
+
+        verify(mockListener).onFailedToLoadAd(any(AdException.class), any());
+        verify(mockTrackingManager).fireEventTrackingURLs(Arrays.asList("https://example.com/error/2"));
+    }
+
     @Test
     public void testMakeModels_linearWithoutDuration() throws Exception {
         String xml = vast(inlineAd("1", linear("mp4", "video/mp4", null, 640, 480)));

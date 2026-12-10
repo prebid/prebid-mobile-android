@@ -65,6 +65,9 @@ public class AdResponseParserVast extends AdResponseParserBase {
 
     private volatile AdResponseParserVast wrappedVASTXml;
 
+    // Set by fallBackOnNoAd(): the ad played is then a stand-alone one, see getPlayableAdIndex().
+    private boolean fellBackOnNoAd;
+
     private ArrayList<org.prebid.mobile.rendering.video.vast.Tracking> trackings;
     private ArrayList<ClickTracking> clickTrackings;
     private ArrayList<Impression> impressions;
@@ -215,25 +218,86 @@ public class AdResponseParserVast extends AdResponseParserBase {
     }
 
     /**
-     * Returns response-level no-ad Error URIs and the Error URIs of the wrappers actually followed.
+     * Returns response-level no-ad Error URIs and the Error URIs of the wrappers actually followed:
+     * every {@code <VAST>}-level {@code <Error>} of this response, then {@link #getWrappedNoAdsErrorUrls()}.
      */
     public List<String> getNoAdsErrorUrls() {
+        List<String> urls = getNonBlankErrorUrls(vast.getErrors());
+        urls.addAll(getWrappedNoAdsErrorUrls());
+        return urls;
+    }
+
+    /**
+     * Returns the no-ad Error URIs below this response: those of the Wrapper followed from it and
+     * {@link #getNoAdsErrorUrls()} of every response it wraps. The {@code <VAST>}-level Errors of this response
+     * are left out. When this response falls back on no ad (see {@link #canFallBackOnNoAd()}), they are the ones
+     * that report the failed wrapper chain.
+     */
+    public List<String> getWrappedNoAdsErrorUrls() {
         List<String> urls = new ArrayList<>();
-        if (vast.getError() != null && Utils.isNotBlank(vast.getError().getValue())) {
-            urls.add(vast.getError().getValue());
-        }
         if (wrappedVASTXml != null) {
-            Wrapper wrapper = getVastWrapper();
-            if (wrapper != null) {
-                for (org.prebid.mobile.rendering.video.vast.Error error : wrapper.getErrors()) {
-                    if (Utils.isNotBlank(error.getValue())) {
-                        urls.add(error.getValue());
-                    }
-                }
-            }
+            urls.addAll(getFollowedWrapperErrorUrls());
             urls.addAll(wrappedVASTXml.getNoAdsErrorUrls());
         }
+        return urls;
+    }
 
+    /**
+     * Returns the Error URIs of the Wrapper followed from this response and from every response it wraps, the last
+     * one included even if it was not followed. They report the wrapper limit (VAST 4.3, section 2.3.5.1: "Error codes
+     * should be sent for all wrappers in the chain"). {@code <VAST>}-level Errors are left out.
+     */
+    public List<String> getWrapperChainErrorUrls() {
+        List<String> urls = getFollowedWrapperErrorUrls();
+        if (wrappedVASTXml != null) {
+            urls.addAll(wrappedVASTXml.getWrapperChainErrorUrls());
+        }
+        return urls;
+    }
+
+    /**
+     * Returns true if the Wrapper followed from this response has {@code fallbackOnNoAd="true"} and this response
+     * has a stand-alone InLine ad to play instead when that Wrapper leads to no ad. VAST 4.3, section 3.19: "If true,
+     * the media player should select from any stand-alone ads available." An ad with a {@code sequence} is part of an
+     * ad pod, not a stand-alone ad. The SDK follows one chain, so the ad it selects is a stand-alone InLine ad of this
+     * response, see {@link #fallBackOnNoAd()}.
+     */
+    public boolean canFallBackOnNoAd() {
+        Wrapper wrapper = getVastWrapper();
+        return wrapper != null && isTrue(wrapper.getFallbackOnNoAd()) && getFirstInLineAdIndex(true) >= 0;
+    }
+
+    /**
+     * Ends the wrapper chain at this response, because the Wrapper followed from it led to no ad, see
+     * {@link #canFallBackOnNoAd()}. From then on, {@link #getPlayableAdIndex()} selects from the stand-alone ads of
+     * this response only.
+     */
+    public void fallBackOnNoAd() {
+        wrappedVASTXml = null;
+        fellBackOnNoAd = true;
+    }
+
+    // xs:boolean, which allows "1" as well.
+    private static boolean isTrue(@Nullable String value) {
+        if (value == null) {
+            return false;
+        }
+        String trimmed = value.trim();
+        return "true".equalsIgnoreCase(trimmed) || "1".equals(trimmed);
+    }
+
+    private List<String> getFollowedWrapperErrorUrls() {
+        Wrapper wrapper = getVastWrapper();
+        return wrapper == null ? new ArrayList<>() : getNonBlankErrorUrls(wrapper.getErrors());
+    }
+
+    private static List<String> getNonBlankErrorUrls(List<org.prebid.mobile.rendering.video.vast.Error> errors) {
+        List<String> urls = new ArrayList<>();
+        for (org.prebid.mobile.rendering.video.vast.Error error : errors) {
+            if (Utils.isNotBlank(error.getValue())) {
+                urls.add(error.getValue());
+            }
+        }
         return urls;
     }
 
@@ -341,18 +405,47 @@ public class AdResponseParserVast extends AdResponseParserBase {
 
     /**
      * Returns the index of the first ad of this response with a Linear creative that has a media file
-     * the SDK can play, or 0 if there is none.
+     * the SDK can play. If there is none, the index of the first InLine ad, so that the error is reported to it,
+     * or 0 if there is no InLine ad either. A response that fell back on no ad (see {@link #fallBackOnNoAd()})
+     * selects from its stand-alone ads only, and still has its Wrapper ad.
      */
     public int getPlayableAdIndex() {
         ArrayList<Ad> ads = vast.getAds();
         if (ads != null) {
             for (int i = 0; i < ads.size(); i++) {
-                if (findPlayableLinear(ads.get(i).getInline()) != null) {
+                Ad ad = ads.get(i);
+                if ((!fellBackOnNoAd || isStandAlone(ad)) && findPlayableLinear(ad.getInline()) != null) {
                     return i;
                 }
             }
         }
-        return 0;
+        return Math.max(getFirstInLineAdIndex(fellBackOnNoAd), 0);
+    }
+
+    private int getFirstInLineAdIndex(boolean standAloneOnly) {
+        ArrayList<Ad> ads = vast.getAds();
+        if (ads != null) {
+            for (int i = 0; i < ads.size(); i++) {
+                Ad ad = ads.get(i);
+                if (ad.getInline() != null && (!standAloneOnly || isStandAlone(ad))) {
+                    return i;
+                }
+            }
+        }
+        return -1;
+    }
+
+    // An ad of an ad pod has a sequence number. A stand-alone ad has none, or 0, as the iOS SDK reads it.
+    private static boolean isStandAlone(Ad ad) {
+        String sequence = ad.getSequence();
+        if (sequence == null || sequence.trim().isEmpty()) {
+            return true;
+        }
+        try {
+            return Integer.parseInt(sequence.trim()) == 0;
+        } catch (NumberFormatException e) {
+            return true;
+        }
     }
 
     // An ad may have several Linear creatives, and the first one may have no media file the SDK can play.

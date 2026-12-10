@@ -102,13 +102,8 @@ public class BaseNetworkTask
             return;
         }
 
-        //differentiate between vast response & normal tracking response
-        //Ex: <VAST version="2.0"> </VAST> is a wrong response for av calls. So should fail
-        if (urlResult.responseString != null && urlResult.responseString.length() < 100 && urlResult.responseString.contains("<VAST")) {
-            ((ResponseHandler) responseHandler).onError("Invalid VAST Response: less than 100 characters.", delta);
-        } else {
-            ((ResponseHandler) responseHandler).onResponse(urlResult);
-        }
+        // A short VAST response such as <VAST version="4.3"/> is a valid answer without ads (VAST 4.3, 2.3.6.4).
+        ((ResponseHandler) responseHandler).onResponse(urlResult);
 
         destroy();
     }
@@ -135,6 +130,15 @@ public class BaseNetworkTask
     /*  NOTE THIS GETS OVERRIDDEN IN CHILD CLASS */
     public GetUrlResult customParser(int code, URLConnection urlConnection) {
         return result;
+    }
+
+    /**
+     * Returns true if an HTTP 204 (No Content) answer goes to {@code onResponse} with an empty response string and
+     * {@link GetUrlResult#statusCode} 204. By default it is an error, because a bid request answered with 204 has
+     * no bids.
+     */
+    protected boolean acceptsNoContent() {
+        return false;
     }
 
     public GetUrlResult sendRequest(GetUrlParams param) throws Exception {
@@ -373,6 +377,9 @@ public class BaseNetworkTask
 
         if (httpURLResponseCode == 200) {
             response = readResponse(connection.getInputStream());
+        }
+        else if (httpURLResponseCode == HttpURLConnection.HTTP_NO_CONTENT && acceptsNoContent()) {
+            LogUtil.debug(TAG, "Response code 204. No content.");
         }
         else if (httpURLResponseCode >= 400 && httpURLResponseCode < 600) {
             String status = String.format(
