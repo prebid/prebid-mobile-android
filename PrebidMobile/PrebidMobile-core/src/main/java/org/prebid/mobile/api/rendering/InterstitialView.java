@@ -302,12 +302,15 @@ public class InterstitialView extends BaseAdView implements ControlInsetsRefresh
         } else if (eventType == DialogEventListener.EventType.UNMUTE) {
             adViewManager.unmute();
             adViewManager.trackVideoEvent(VideoAdEvent.Event.AD_UNMUTE);
+        } else if (eventType == DialogEventListener.EventType.SKIP) {
+            adViewManager.trackVideoEvent(VideoAdEvent.Event.AD_SKIP);
         }
     }
 
     private void handleActionClose() {
+        // The video of an ad with an end card closes when it ends or is skipped, and the end card is shown. The ad
+        // stays open, and its close is the close of the end card, which tracks closeLinear.
         if (adViewManager.isInterstitialClosed()) {
-            adViewManager.trackCloseEvent();
             return;
         }
 

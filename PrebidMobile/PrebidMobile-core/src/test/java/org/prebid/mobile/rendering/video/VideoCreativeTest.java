@@ -22,6 +22,7 @@ import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.Mockito;
 import org.mockito.MockitoAnnotations;
@@ -296,6 +297,100 @@ public class VideoCreativeTest {
         videoCreative.onVideoInterstitialClosed();
         verify(mockVideoCreativeView).destroy();
         verify(mockListener).creativeDidComplete(any(AbstractCreative.class));
+    }
+
+    @Test
+    public void onVideoInterstitialClosed_whilePlaying_tracksCloseLinearOnce() {
+        videoCreative.setCreativeViewListener(mock(CreativeViewListener.class));
+
+        videoCreative.onVideoInterstitialClosed();
+        videoCreative.onVideoInterstitialClosed();
+
+        verify(mockModel, times(1)).trackVideoEvent(VideoAdEvent.Event.AD_CLOSELINEAR);
+    }
+
+    @Test
+    public void onVideoInterstitialClosed_afterCompletionWithoutEndCard_tracksCloseLinear() {
+        videoCreative.setCreativeViewListener(mock(CreativeViewListener.class));
+
+        videoCreative.complete();
+        videoCreative.onVideoInterstitialClosed();
+
+        verify(mockModel).trackVideoEvent(VideoAdEvent.Event.AD_CLOSELINEAR);
+    }
+
+    // With an end card, closing the video shows the end card. The close of the end card is the close of the ad,
+    // which AdViewManager tracks.
+    @Test
+    public void onVideoInterstitialClosed_withEndCard_doesNotTrackCloseLinear() {
+        videoCreative.setCreativeViewListener(mock(CreativeViewListener.class));
+        when(mockModel.hasEndCard()).thenReturn(true);
+
+        videoCreative.onVideoInterstitialClosed();
+        videoCreative.complete();
+        videoCreative.onVideoInterstitialClosed();
+
+        verify(mockModel, never()).trackVideoEvent(VideoAdEvent.Event.AD_CLOSELINEAR);
+    }
+
+    // The close of the video and the close of the end card both report closeLinear: the ad closes once.
+    @Test
+    public void trackVideoEvent_closeLinearIsTrackedOnce() {
+        videoCreative.setCreativeViewListener(mock(CreativeViewListener.class));
+
+        videoCreative.trackVideoEvent(VideoAdEvent.Event.AD_CLOSELINEAR);
+        videoCreative.trackVideoEvent(VideoAdEvent.Event.AD_CLOSELINEAR);
+        videoCreative.onVideoInterstitialClosed();
+
+        verify(mockModel, times(1)).trackVideoEvent(VideoAdEvent.Event.AD_CLOSELINEAR);
+    }
+
+    @Test
+    public void onPlaybackProgress_tracksVastProgress() {
+        videoCreative.onPlaybackProgress(1_500);
+
+        verify(mockModel).trackVastProgress(1_500);
+    }
+
+    // A progress offset at the end of the media is reached when the video completes, also when the last progress
+    // update came before it. An offset past the end of a media file shorter than <Duration> is not.
+    @Test
+    public void complete_tracksProgressUpToTheEndOfAShorterMediaBeforeComplete() {
+        videoCreative.setCreativeViewListener(mock(CreativeViewListener.class));
+        VideoPlayerView mockPlayer = mock(VideoPlayerView.class);
+        when(mockVideoCreativeView.getVideoPlayerView()).thenReturn(mockPlayer);
+        when(mockPlayer.getDuration()).thenReturn(15_000);
+        when(mockModel.getMediaDuration()).thenReturn(30_000L);
+
+        videoCreative.complete();
+
+        InOrder inOrder = inOrder(mockModel);
+        inOrder.verify(mockModel).trackVastProgress(15_000);
+        inOrder.verify(mockModel).trackVideoEvent(VideoAdEvent.Event.AD_COMPLETE);
+    }
+
+    // The player stops a longer media file at the VAST duration.
+    @Test
+    public void complete_tracksProgressUpToTheVastDurationOfALongerMedia() {
+        videoCreative.setCreativeViewListener(mock(CreativeViewListener.class));
+        VideoPlayerView mockPlayer = mock(VideoPlayerView.class);
+        when(mockVideoCreativeView.getVideoPlayerView()).thenReturn(mockPlayer);
+        when(mockPlayer.getDuration()).thenReturn(40_000);
+        when(mockModel.getMediaDuration()).thenReturn(30_000L);
+
+        videoCreative.complete();
+
+        verify(mockModel).trackVastProgress(30_000);
+    }
+
+    @Test
+    public void complete_unknownMediaDuration_reachesNoOffset() {
+        videoCreative.setCreativeViewListener(mock(CreativeViewListener.class));
+        when(mockModel.getMediaDuration()).thenReturn(30_000L);
+
+        videoCreative.complete();
+
+        verify(mockModel).trackVastProgress(-1);
     }
 
     @Test
