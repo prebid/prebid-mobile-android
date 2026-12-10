@@ -379,7 +379,13 @@ public abstract class AdBaseDialog extends Dialog {
 
         Views.removeFromParent(skipView);
         adViewContainer.addView(skipView);
-        skipView.setOnClickListener(v -> handleCloseClick());
+        skipView.setOnClickListener(v -> {
+            // A tap on the skip button is a VAST skip. The dialog then closes, and the end card is shown.
+            if (listener != null) {
+                listener.onEvent(DialogEventListener.EventType.SKIP);
+            }
+            handleCloseClick();
+        });
     }
 
     protected void addSoundView(boolean isMutedOnStart) {

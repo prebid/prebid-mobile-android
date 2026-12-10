@@ -27,6 +27,7 @@ import android.widget.ImageView;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
 import org.mockito.stubbing.Answer;
@@ -227,6 +228,22 @@ public class AdBaseDialogTest {
         verify(view).setTag("on");
         verify(view).setOnClickListener(any());
         verify(wrapper).addView(any());
+    }
+
+    @Test
+    public void skipViewClick_SendSkipEventThenHandleClose() {
+        when(mockInterstitialManager.getInterstitialDisplayProperties()).thenReturn(new InterstitialDisplayPropertiesInternal());
+        Reflection.setVariableTo(adBaseDialog, "adViewContainer", new FrameLayout(mockContext));
+        DialogEventListener mockListener = mock(DialogEventListener.class);
+        adBaseDialog.setDialogListener(mockListener);
+
+        adBaseDialog.addSkipView();
+        adBaseDialog.skipView.performClick();
+
+        InOrder inOrder = inOrder(mockListener, adBaseDialog);
+        inOrder.verify(mockListener).onEvent(DialogEventListener.EventType.SKIP);
+        inOrder.verify(adBaseDialog).handleCloseClick();
+        verify(mockListener, never()).onEvent(DialogEventListener.EventType.CLOSED);
     }
 
 }

@@ -306,12 +306,6 @@ public class AdViewManager implements CreativeViewListener, TransactionManagerLi
         return currentCreative != null && currentCreative.isInterstitialClosed();
     }
 
-    public void trackCloseEvent() {
-        if (currentCreative != null) {
-            currentCreative.trackVideoEvent(VideoAdEvent.Event.AD_CLOSE);
-        }
-    }
-
     public void trackVideoEvent(VideoAdEvent.Event event) {
         if (currentCreative != null) {
             currentCreative.trackVideoEvent(event);
