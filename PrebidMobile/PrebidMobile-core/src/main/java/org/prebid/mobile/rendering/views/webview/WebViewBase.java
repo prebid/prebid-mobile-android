@@ -128,9 +128,12 @@ public class WebViewBase extends AdWebView implements AdAssetsLoadedListener {
 
             @Override
             public boolean onTouch(View v, MotionEvent event) {
-
-                setIsClicked(true);
-                return (event.getAction() == MotionEvent.ACTION_MOVE);
+                int action = event.getActionMasked();
+                // A gesture that a parent takes over, such as a feed scroll that starts on the ad,
+                // ends with ACTION_CANCEL. It was not a tap, so it must not turn the creative's next
+                // resource load into a click.
+                setIsClicked(action != MotionEvent.ACTION_CANCEL);
+                return (action == MotionEvent.ACTION_MOVE);
             }
         });
 
