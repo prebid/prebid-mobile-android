@@ -185,7 +185,8 @@ public class OmAdSessionManager {
     /**
      * Registers video ad started event.
      *
-     * @param duration          native video ad duration.
+     * @param duration          native video ad duration in seconds. OM SDK rejects a duration that is not
+     *                          positive, so the event isn't sent for one.
      * @param videoPlayerVolume native video player volume.
      */
     public void videoAdStarted(final float duration, final float videoPlayerVolume) {
@@ -193,7 +194,16 @@ public class OmAdSessionManager {
             logNoSession("Failed to register videoAdStarted. videoAdEvent is null");
             return;
         }
-        mediaEvents.start(duration, videoPlayerVolume);
+        if (duration <= 0) {
+            LogUtil.error(TAG, "Failed to register videoAdStarted: the media duration must be positive, got " + duration);
+            return;
+        }
+        try {
+            mediaEvents.start(duration, videoPlayerVolume);
+        }
+        catch (IllegalArgumentException | IllegalStateException e) {
+            LogUtil.error(TAG, "Failed to register videoAdStarted: " + Log.getStackTraceString(e));
+        }
     }
 
     /**

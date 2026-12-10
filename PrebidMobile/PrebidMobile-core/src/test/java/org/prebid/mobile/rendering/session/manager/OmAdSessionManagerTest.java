@@ -20,7 +20,12 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
+import static org.mockito.ArgumentMatchers.anyFloat;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import org.prebid.mobile.LogUtil;
@@ -30,6 +35,7 @@ import org.prebid.mobile.rendering.video.vast.Verification;
 import org.prebid.mobile.test.utils.WhiteBox;
 import org.prebid.mobile.testutils.RecordingLogger;
 import com.iab.omid.library.prebidorg.adsession.VerificationScriptResource;
+import com.iab.omid.library.prebidorg.adsession.media.MediaEvents;
 
 import org.junit.After;
 import org.junit.Before;
@@ -254,6 +260,65 @@ public class OmAdSessionManagerTest {
     }
 
     // endregion
+
+    // region videoAdStarted
+
+    @Test
+    public void videoAdStarted_withPositiveDuration_sendsOmStart() {
+        MediaEvents mediaEvents = mock(MediaEvents.class);
+        WhiteBox.setInternalState(omAdSessionManager, "mediaEvents", mediaEvents);
+
+        omAdSessionManager.videoAdStarted(15.5f, 0.5f);
+
+        verify(mediaEvents).start(15.5f, 0.5f);
+        assertNoErrors();
+    }
+
+    @Test
+    public void videoAdStarted_withNonPositiveDuration_skipsOmStartWithoutThrowing() throws Exception {
+        // The real OM SDK MediaEvents throws IllegalArgumentException for a duration that is not positive.
+        MediaEvents mediaEvents = spy(createRealMediaEvents());
+        WhiteBox.setInternalState(omAdSessionManager, "mediaEvents", mediaEvents);
+
+        // 0 s: VAST <Duration> unparseable or 00:00:00. -0.001 s: empty <Duration>, parsed as -1 ms.
+        omAdSessionManager.videoAdStarted(0f, 0.5f);
+        omAdSessionManager.videoAdStarted(-0.001f, 0.5f);
+
+        verify(mediaEvents, never()).start(anyFloat(), anyFloat());
+        assertEquals(2, countLogs(LogUtil.ERROR, "the media duration must be positive"));
+    }
+
+    @Test
+    public void videoAdStarted_whenOmRejectsTheArguments_logsErrorWithoutThrowing() throws Exception {
+        // The real OM SDK MediaEvents throws IllegalArgumentException for a volume outside [0, 1].
+        WhiteBox.setInternalState(omAdSessionManager, "mediaEvents", createRealMediaEvents());
+
+        omAdSessionManager.videoAdStarted(15.5f, 1.5f);
+
+        assertEquals(1, countLogs(LogUtil.ERROR, "Invalid Media volume"));
+    }
+
+    @Test
+    public void videoAdStarted_whenOmSessionStateIsInvalid_logsErrorWithoutThrowing() {
+        MediaEvents mediaEvents = mock(MediaEvents.class);
+        doThrow(new IllegalStateException("AdSession is finished")).when(mediaEvents).start(anyFloat(), anyFloat());
+        WhiteBox.setInternalState(omAdSessionManager, "mediaEvents", mediaEvents);
+
+        omAdSessionManager.videoAdStarted(15.5f, 0.5f);
+
+        assertEquals(1, countLogs(LogUtil.ERROR, "AdSession is finished"));
+    }
+
+    // endregion
+
+    private MediaEvents createRealMediaEvents() throws Exception {
+        // MediaEvents.createMediaEvents() requires an activated OM SDK. The argument checks in start() run before
+        // the ad session is used, so an instance without a session is enough for them.
+        Class<?> adSessionClass = Class.forName("com.iab.omid.library.prebidorg.adsession.a");
+        Constructor<MediaEvents> constructor = MediaEvents.class.getDeclaredConstructor(adSessionClass);
+        constructor.setAccessible(true);
+        return constructor.newInstance((Object) null);
+    }
 
     private Verification verification(String vendor, String jsResource, String parameters) {
         Verification verification = mock(Verification.class);

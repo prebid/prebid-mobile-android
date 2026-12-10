@@ -374,10 +374,11 @@ public class VideoCreative extends VideoCreativeProtocol
         }
 
         VideoPlayerView plugPlayVideoView = videoCreativeView.getVideoPlayerView();
-        int duration = plugPlayVideoView.getDuration();
         float volume = plugPlayVideoView.getVolume();
 
-        model.trackVideoAdStarted(duration, volume);
+        // The start event fires as soon as the player begins preparing the media, before it knows the media
+        // duration, so the VAST duration is used. OM SDK takes it in seconds.
+        model.trackVideoAdStarted(getMediaDuration() / 1000f, volume);
     }
 
     protected void complete() {
