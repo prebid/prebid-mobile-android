@@ -240,7 +240,10 @@ public class AdWebViewClient extends WebViewClient {
         // touch flag and the last hit test stay set, so the next resource the creative loads
         // (a carousel image, a pixel) would open the browser and count a click with no new tap.
         webViewBase.setIsClicked(false);
-        urls.clear();
+        // urls is kept. It holds what the ad loaded before, including the creative's own page.
+        // Clearing it let a later tap on an href="#" Replay button, whose onclick reloads the
+        // iframe, count the reload as a click and open the creative itself in the browser.
+        // Keeping it, the ad behaves after a click as it did before the first one.
 
         loadingFinished = false;
 
@@ -249,7 +252,6 @@ public class AdWebViewClient extends WebViewClient {
 
         if (webViewBase.canHandleClick()) {
             loadingFinished = true;
-            urls.clear();
 
             //all(generally non-mraid) comes here - open/click here
             webViewBase.mraidListener.openExternalLink(url);
