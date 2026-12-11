@@ -17,10 +17,15 @@
 package org.prebid.mobile.rendering.views.webview;
 
 import android.content.Context;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.Message;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewParent;
+import androidx.annotation.Nullable;
 import org.prebid.mobile.PrebidMobile;
 import org.prebid.mobile.rendering.interstitial.AdBaseDialog;
 import org.prebid.mobile.rendering.models.internal.MraidVariableContainer;
@@ -52,6 +57,9 @@ public class WebViewBase extends AdWebView implements AdAssetsLoadedListener {
     protected boolean isMRAID;
 
     private String targetUrl;
+
+    // Target for requestFocusNodeHref. Its messages need no handling, only a target to be sent to.
+    private Handler hrefHandler;
 
     public WebViewBase(
             Context context,
@@ -129,10 +137,17 @@ public class WebViewBase extends AdWebView implements AdAssetsLoadedListener {
             @Override
             public boolean onTouch(View v, MotionEvent event) {
                 int action = event.getActionMasked();
-                // A gesture that a parent takes over, such as a feed scroll that starts on the ad,
-                // ends with ACTION_CANCEL. It was not a tap, so it must not turn the creative's next
-                // resource load into a click.
-                setIsClicked(action != MotionEvent.ACTION_CANCEL);
+                if (action == MotionEvent.ACTION_DOWN) {
+                    // Only a new gesture arms the click. MOVE and UP leave the flag as it is, so
+                    // a creative that navigates on touchstart, whose click clears the flag, is not
+                    // armed again by the trailing ACTION_UP.
+                    setIsClicked(true);
+                } else if (action == MotionEvent.ACTION_CANCEL) {
+                    // A gesture that a parent takes over, such as a feed scroll that starts on the
+                    // ad, ends with ACTION_CANCEL. It was not a tap, so it must not turn the
+                    // creative's next resource load into a click.
+                    setIsClicked(false);
+                }
                 return (action == MotionEvent.ACTION_MOVE);
             }
         });
@@ -174,6 +189,29 @@ public class WebViewBase extends AdWebView implements AdAssetsLoadedListener {
 
     public void setIsClicked(boolean isClicked) {
         this.isClicked = isClicked;
+    }
+
+    /**
+     * Returns the absolute href of the link under the last touch, or {@code null} if the touch
+     * was not on a link. Works for a text link and a link around an image alike.
+     * <p>
+     * The href is a snapshot that WebView takes when the finger goes down (and updates when the
+     * tap moves focus to the link), not when the page navigates. If the creative rewrites the
+     * href later, for example in onclick, this returns the old value.
+     * <p>
+     * WebView fills the message's data before it posts the message, so the href can be read
+     * right after the call. The data bundle is taken before the call so that the read does not
+     * depend on when the message is handled and recycled.
+     */
+    @Nullable
+    String getTouchedLinkHref() {
+        if (hrefHandler == null) {
+            hrefHandler = new Handler(Looper.getMainLooper());
+        }
+        Message message = Message.obtain(hrefHandler);
+        Bundle data = message.getData();
+        requestFocusNodeHref(message);
+        return data.getString("url");
     }
 
     public PreloadManager.PreloadedListener getPreloadedListener() {
