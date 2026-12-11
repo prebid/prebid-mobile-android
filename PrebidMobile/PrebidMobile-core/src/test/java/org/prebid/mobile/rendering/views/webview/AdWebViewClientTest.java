@@ -185,6 +185,57 @@ public class AdWebViewClientTest {
     }
 
     @Test
+    public void onLoadResource_twoLinksThenTheFirstAgain_eachTapIsAClick() {
+        MraidEventsManager.MraidListener mockListener = mock(MraidEventsManager.MraidListener.class);
+        WebViewBase mockWebView = clickedIFrameWebView(WebView.HitTestResult.SRC_ANCHOR_TYPE, mockListener);
+        boolean[] touched = trackTouches(mockWebView);
+
+        tapLink(mockWebView, touched, "https://landing.example/a");
+        tapLink(mockWebView, touched, "https://landing.example/b");
+        tapLink(mockWebView, touched, "https://landing.example/a");
+
+        verify(mockListener, times(2)).openExternalLink("https://landing.example/a");
+        verify(mockListener, times(1)).openExternalLink("https://landing.example/b");
+    }
+
+    @Test
+    public void onLoadResource_touchstartLinkTappedAgainAfterAnotherClick_isAClick() {
+        MraidEventsManager.MraidListener mockListener = mock(MraidEventsManager.MraidListener.class);
+        WebViewBase mockWebView = clickedIFrameWebView(WebView.HitTestResult.SRC_ANCHOR_TYPE, mockListener);
+        boolean[] touched = trackTouches(mockWebView);
+        String landingE = "https://landing.example/e";
+
+        // A link that navigates on touchstart: the tap's click event then navigates again,
+        // after the click has already used the tap.
+        tapLink(mockWebView, touched, landingE);
+        adWebViewClient.onLoadResource(mockWebView, landingE);
+        tapLink(mockWebView, touched, "https://landing.example/a");
+        tapLink(mockWebView, touched, landingE);
+
+        verify(mockListener, times(2)).openExternalLink(landingE);
+    }
+
+    @Test
+    public void onLoadResource_touchstartLinkTappedTwice_eachTapIsAClick() {
+        MraidEventsManager.MraidListener mockListener = mock(MraidEventsManager.MraidListener.class);
+        WebViewBase mockWebView = clickedIFrameWebView(WebView.HitTestResult.SRC_ANCHOR_TYPE, mockListener);
+        boolean[] touched = trackTouches(mockWebView);
+        String landingE = "https://landing.example/e";
+
+        tapLink(mockWebView, touched, landingE);
+        adWebViewClient.onLoadResource(mockWebView, landingE);
+        tapLink(mockWebView, touched, landingE);
+
+        verify(mockListener, times(2)).openExternalLink(landingE);
+    }
+
+    private void tapLink(WebViewBase mockWebView, boolean[] touched, String href) {
+        touched[0] = true;
+        when(mockWebView.getTouchedLinkHref()).thenReturn(href);
+        adWebViewClient.onLoadResource(mockWebView, href);
+    }
+
+    @Test
     public void onLoadResource_withoutATap_isNotAClick() {
         MraidEventsManager.MraidListener mockListener = mock(MraidEventsManager.MraidListener.class);
         WebViewBase mockWebView = clickedIFrameWebView(WebView.HitTestResult.SRC_ANCHOR_TYPE, mockListener);

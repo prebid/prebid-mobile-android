@@ -42,6 +42,8 @@ public class AdWebViewClient extends WebViewClient {
     private boolean loadingFinished = true;
 
     private HashSet<String> urls = new HashSet<>();
+    // URLs that were iframe clicks. Kept apart from urls: urls holds what the ad loaded on its own.
+    private final HashSet<String> clickUrls = new HashSet<>();
     private String pageUrl;
     private ArrayList<ActionUrl> actionUrls = new ArrayList<>();
 
@@ -124,10 +126,16 @@ public class AdWebViewClient extends WebViewClient {
                 handleWebViewClick(url, webViewBase);
                 // Not added to urls: a later tap on the same link is a new click. Repeated
                 // loads of this navigation are already rejected by isClicked() above.
+                clickUrls.add(url);
                 return;
             }
 
-            urls.add(url);
+            // A click URL is never remembered as already loaded. A link that navigates on
+            // touchstart navigates again from its click event, after the tap is used. Remembered,
+            // that load would block every later tap on the same link.
+            if (!clickUrls.contains(url)) {
+                urls.add(url);
+            }
             super.onLoadResource(view, url);
         }
         catch (Exception e) {
