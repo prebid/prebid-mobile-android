@@ -32,12 +32,15 @@ import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.prebid.mobile.PrebidMobile;
+import org.prebid.mobile.reflection.Reflection;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.annotation.LooperMode;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.net.SocketTimeoutException;
 import java.util.HashMap;
+import java.util.concurrent.TimeUnit;
 
 import okhttp3.HttpUrl;
 import okhttp3.mockwebserver.MockResponse;
@@ -90,6 +93,8 @@ public class BaseNetworkTaskTest {
     @After
     public void tearDown() throws Exception {
         server.shutdown();
+        Reflection.setStaticVariableTo(PrebidMobile.class, "timeoutMillis", 2_000);
+        Reflection.setStaticVariableTo(PrebidMobile.class, "isTimeoutModified", false);
     }
 
     @Suppress
@@ -248,21 +253,45 @@ public class BaseNetworkTaskTest {
         Assert.assertEquals(false, success);
     }
 
+    // A short VAST response without ads is a valid answer (VAST 4.3, section 2.3.6.4), so it goes to onResponse.
     @Test
-    public void testEmptyVast() throws IOException {
-        server.enqueue(new MockResponse().setResponseCode(200).setBody("<VAST version=\"2.0\"></VAST>"));
+    public void testShortVastResponse_GoesToOnResponse() {
+        server.enqueue(new MockResponse().setResponseCode(200).setBody("<VAST version=\"4.3\"/>"));
 
         BaseNetworkTask baseNetworkTask = new BaseNetworkTask(baseResponseHandler);
+        baseNetworkTask.execute(params);
 
-        try {
-            baseNetworkTask.execute(params);
-        }
-        catch (Exception e) {
-            e.printStackTrace();
-        }
+        Assert.assertTrue(success);
+        Assert.assertEquals("<VAST version=\"4.3\"/>", response.responseString);
+        Assert.assertNull(msg);
+    }
 
-        Assert.assertEquals("Invalid VAST Response: less than 100 characters.", msg);
-        Assert.assertEquals(false, success);
+    @Test
+    public void test204_IsErrorByDefault() {
+        server.enqueue(new MockResponse().setResponseCode(204));
+
+        BaseNetworkTask baseNetworkTask = new BaseNetworkTask(baseResponseHandler);
+        baseNetworkTask.execute(params);
+
+        Assert.assertFalse(success);
+        Assert.assertEquals("Response code 204. No bids.", exception.getMessage());
+    }
+
+    @Test
+    public void test204_AcceptsNoContent_GoesToOnResponse() {
+        server.enqueue(new MockResponse().setResponseCode(204));
+
+        BaseNetworkTask baseNetworkTask = new BaseNetworkTask(baseResponseHandler) {
+            @Override
+            protected boolean acceptsNoContent() {
+                return true;
+            }
+        };
+        baseNetworkTask.execute(params);
+
+        Assert.assertTrue(success);
+        Assert.assertEquals(204, response.statusCode);
+        Assert.assertEquals("", response.responseString);
     }
 
     @Test
@@ -305,6 +334,22 @@ public class BaseNetworkTaskTest {
         }
 
         Assert.assertEquals(true, success);
+    }
+
+    @Test
+    public void testRedirectTargetNotResponding_ReadTimeoutApplies() {
+        PrebidMobile.setTimeoutMillis(300);
+        server.enqueue(new MockResponse().setResponseCode(302)
+                                         .addHeader("Location: " + server.url("/new-path")));
+        // Slower than the read timeout; without it on the redirect the request would wait it out.
+        server.enqueue(new MockResponse().setHeadersDelay(2, TimeUnit.SECONDS).setBody("late"));
+
+        BaseNetworkTask baseNetworkTask = new BaseNetworkTask(baseResponseHandler);
+        params.name = REDIRECT_TASK;
+        baseNetworkTask.execute(params);
+
+        Assert.assertFalse(success);
+        Assert.assertTrue(String.valueOf(exception), exception instanceof SocketTimeoutException);
     }
 
     @Test

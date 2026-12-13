@@ -35,9 +35,6 @@ import org.prebid.mobile.eventhandlers.global.Constants;
 import org.prebid.mobile.eventhandlers.utils.GamUtils;
 import org.prebid.mobile.rendering.bidding.data.bid.Bid;
 
-import java.util.HashMap;
-import java.util.Map;
-
 /**
  * Internal wrapper of PublisherAdView from GAM SDK.
  * To achieve safe integration between various GAM SDK versions we have to wrap all PublisherAdView method execution in try / catch.
@@ -121,15 +118,9 @@ public class PublisherAdViewWrapper extends AdListener implements AppEventListen
     }
     //endregion ==================== GAM AdEventListener Implementation
 
-    public void loadAd(Bid bid) {
+    public void loadAd(Bid bid, @Nullable AdManagerRequestConfiguration requestConfiguration) {
         try {
-            AdManagerAdRequest adRequest = new AdManagerAdRequest.Builder().build();
-
-            if (bid != null) {
-                Map<String, String> targetingMap = new HashMap<>(bid.getPrebid().getTargeting());
-                GamUtils.handleGamCustomTargetingUpdate(adRequest, targetingMap);
-            }
-
+            AdManagerAdRequest adRequest = GamUtils.buildAdManagerRequest(bid, requestConfiguration);
             adView.loadAd(adRequest);
         }
         catch (Throwable throwable) {
@@ -166,6 +157,25 @@ public class PublisherAdViewWrapper extends AdListener implements AppEventListen
 
     public View getView() {
         return adView;
+    }
+
+    /**
+     * Size of the creative GAM loaded into the view, in dp, or null when GAM does not report one.
+     * <p>
+     * GAM reports special sizes with negative dimensions, e.g. -3 x -4 for
+     * {@link com.google.android.gms.ads.AdSize#FLUID}. They are returned as is, and
+     * {@code BannerView} reports them as a creative of unknown size.
+     */
+    @Nullable
+    public AdSize getAdSize() {
+        try {
+            com.google.android.gms.ads.AdSize gamAdSize = adView.getAdSize();
+            return gamAdSize != null ? GamBannerEventHandler.convertGamAdSize(gamAdSize)[0] : null;
+        }
+        catch (Throwable throwable) {
+            LogUtil.error(TAG, Log.getStackTraceString(throwable));
+            return null;
+        }
     }
 
     private com.google.android.gms.ads.AdSize[] mapToGamAdSizes(AdSize[] adSizes) {

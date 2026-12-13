@@ -27,6 +27,7 @@ import org.robolectric.RobolectricTestRunner;
 import java.io.IOException;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.Arrays;
 
 import static org.junit.Assert.*;
 import static org.mockito.Mockito.mock;
@@ -737,8 +738,178 @@ public class AdResponseParserVastTest {
         assertNotNull(vast.getVast().getAds().get(0).getInline().getError());
         assertEquals("http://adserver.com/error.gif", vast.getVast().getAds().get(0).getInline().getError().getValue());
 
-        assertEquals("http://adserver.com/error.gif", vast.getError(vast, 0));
-        assertFalse("http://adserver.com/error.png".equals(vast.getError(vast, 0)));
+        assertEquals(Arrays.asList("http://adserver.com/error.gif"), vast.getErrorUrls(vast, 0));
+    }
+
+    @Test
+    public void getErrorUrls_returnsInLineUrlsThenWrapperUrlsFromClosestWrapper() throws Exception {
+        AdResponseParserVast rootWrapper = new AdResponseParserVast(wrapperVast(
+                "<Error><![CDATA[https://example.com/error/wrapper1?code=[ERRORCODE]]]></Error>"
+        ));
+        AdResponseParserVast wrapper = new AdResponseParserVast(wrapperVast(
+                "<Error><![CDATA[https://example.com/error/wrapper2a]]></Error>"
+                + "<Error><![CDATA[https://example.com/error/wrapper2b]]></Error>"
+        ));
+        AdResponseParserVast inline = new AdResponseParserVast(inlineVast(
+                "<Error><![CDATA[https://example.com/error/inline1?code=[ERRORCODE]]]></Error>"
+                + "<Error></Error>"
+                + "<Error><![CDATA[https://example.com/error/inline2?code=%5BERRORCODE%5D]]></Error>"
+        ));
+        rootWrapper.setWrapper(wrapper);
+        wrapper.setWrapper(inline);
+
+        assertEquals(
+                Arrays.asList(
+                        "https://example.com/error/inline1?code=[ERRORCODE]",
+                        "https://example.com/error/inline2?code=%5BERRORCODE%5D",
+                        "https://example.com/error/wrapper2a",
+                        "https://example.com/error/wrapper2b",
+                        "https://example.com/error/wrapper1?code=[ERRORCODE]"
+                ),
+                rootWrapper.getErrorUrls(rootWrapper, 0)
+        );
+        assertEquals("https://example.com/error/wrapper2b",
+                     wrapper.getVast().getAds().get(0).getWrapper().getError().getValue());
+    }
+
+    @Test
+    public void getErrorUrls_noErrorElements_returnsEmptyList() throws Exception {
+        AdResponseParserVast rootWrapper = new AdResponseParserVast(wrapperVast(""));
+        AdResponseParserVast inline = new AdResponseParserVast(inlineVast(""));
+        rootWrapper.setWrapper(inline);
+
+        assertTrue(rootWrapper.getErrorUrls(rootWrapper, 0).isEmpty());
+    }
+
+    // VAST 4.3, section 3.2 allows several <VAST>-level Errors. getError() keeps returning the last one.
+    @Test
+    public void vastLevelErrors_keepsEveryError() throws Exception {
+        AdResponseParserVast parser = new AdResponseParserVast("<VAST version=\"4.3\">"
+                + "<Error><![CDATA[https://example.com/noad/a]]></Error>"
+                + "<Error></Error>"
+                + "<Error><![CDATA[https://example.com/noad/b]]></Error>"
+                + "</VAST>");
+
+        assertEquals(3, parser.getVast().getErrors().size());
+        assertEquals("https://example.com/noad/b", parser.getVast().getError().getValue());
+        assertEquals(Arrays.asList("https://example.com/noad/a", "https://example.com/noad/b"), parser.getNoAdsErrorUrls());
+    }
+
+    @Test
+    public void canFallBackOnNoAd_needsFallbackWrapperAndInLineAd() throws Exception {
+        String inlineAd = "<Ad id=\"inline\"><InLine><AdSystem>test</AdSystem><AdTitle>test</AdTitle></InLine></Ad>";
+        assertTrue(new AdResponseParserVast(fallbackVast(" fallbackOnNoAd=\"true\"", inlineAd)).canFallBackOnNoAd());
+        assertTrue(new AdResponseParserVast(fallbackVast(" fallbackOnNoAd=\" TRUE \"", inlineAd)).canFallBackOnNoAd());
+        assertTrue(new AdResponseParserVast(fallbackVast(" fallbackOnNoAd=\"1\"", inlineAd)).canFallBackOnNoAd());
+        assertFalse(new AdResponseParserVast(fallbackVast(" fallbackOnNoAd=\"false\"", inlineAd)).canFallBackOnNoAd());
+        assertFalse(new AdResponseParserVast(fallbackVast(" fallbackOnNoAd=\"0\"", inlineAd)).canFallBackOnNoAd());
+        assertFalse(new AdResponseParserVast(fallbackVast("", inlineAd)).canFallBackOnNoAd());
+        // No InLine ad to play instead
+        assertFalse(new AdResponseParserVast(fallbackVast(" fallbackOnNoAd=\"true\"", "")).canFallBackOnNoAd());
+        // No Wrapper
+        assertFalse(new AdResponseParserVast(inlineVast("")).canFallBackOnNoAd());
+    }
+
+    // After a fallback, the response still has its Wrapper ad, so the ad to play has to be the InLine one,
+    // even when it has no playable Linear: its Error URIs then get 403, see CreativeModelsMakerVast.
+    @Test
+    public void getPlayableAdIndex_noPlayableLinear_returnsFirstInLineAd() throws Exception {
+        String inlineAd = "<Ad id=\"inline\"><InLine><AdSystem>test</AdSystem><AdTitle>test</AdTitle></InLine></Ad>";
+        assertEquals(1, new AdResponseParserVast(fallbackVast(" fallbackOnNoAd=\"true\"", inlineAd)).getPlayableAdIndex());
+        assertEquals(0, new AdResponseParserVast(wrapperVast("")).getPlayableAdIndex());
+        assertEquals(0, new AdResponseParserVast(inlineVast("")).getPlayableAdIndex());
+    }
+
+    // VAST 4.3, section 3.19 falls back on stand-alone ads. An ad with a sequence is part of an ad pod.
+    @Test
+    public void canFallBackOnNoAd_needsStandAloneInLineAd() throws Exception {
+        String fallback = " fallbackOnNoAd=\"true\"";
+        assertFalse(new AdResponseParserVast(fallbackVast(fallback, inlineAd("pod", " sequence=\"1\"", true)))
+                .canFallBackOnNoAd());
+        assertTrue(new AdResponseParserVast(fallbackVast(fallback, inlineAd("zero", " sequence=\"0\"", true)))
+                .canFallBackOnNoAd());
+        assertTrue(new AdResponseParserVast(fallbackVast(fallback,
+                inlineAd("pod", " sequence=\"1\"", true) + inlineAd("standalone", "", false))).canFallBackOnNoAd());
+    }
+
+    // After a fallback, the ad to play is a stand-alone one: a playable ad of a pod that comes first is skipped,
+    // and without a playable stand-alone ad the error goes to the first stand-alone InLine ad.
+    @Test
+    public void fallBackOnNoAd_playsStandAloneAdOnly() throws Exception {
+        AdResponseParserVast parser = new AdResponseParserVast(fallbackVast(" fallbackOnNoAd=\"true\"",
+                inlineAd("pod", " sequence=\"1\"", true) + inlineAd("standalone", "", true)));
+        parser.setWrapper(new AdResponseParserVast(inlineVast("")));
+        assertEquals(1, parser.getPlayableAdIndex());
+
+        parser.fallBackOnNoAd();
+
+        assertNull(parser.getWrappedVASTXml());
+        assertEquals(2, parser.getPlayableAdIndex());
+
+        AdResponseParserVast unplayable = new AdResponseParserVast(fallbackVast(" fallbackOnNoAd=\"true\"",
+                inlineAd("pod", " sequence=\"2\"", false) + inlineAd("standalone", "", false)));
+        unplayable.fallBackOnNoAd();
+        assertEquals(2, unplayable.getPlayableAdIndex());
+    }
+
+    // Wrapper limit: the Error URIs of the followed Wrapper of every response, the last one included,
+    // without the <VAST>-level ones.
+    @Test
+    public void getWrapperChainErrorUrls_returnsWrapperErrorsOnly() throws Exception {
+        AdResponseParserVast root = new AdResponseParserVast(wrapperVast(
+                "<Error><![CDATA[https://example.com/error/wrapper1]]></Error>"
+        ).replace("<Ad id", "<Error><![CDATA[https://example.com/noad/root]]></Error><Ad id"));
+        AdResponseParserVast last = new AdResponseParserVast(wrapperVast(
+                "<Error><![CDATA[https://example.com/error/wrapper2a]]></Error>"
+                + "<Error> </Error>"
+                + "<Error><![CDATA[https://example.com/error/wrapper2b]]></Error>"
+        ));
+        root.setWrapper(last);
+
+        assertEquals(
+                Arrays.asList(
+                        "https://example.com/error/wrapper1",
+                        "https://example.com/error/wrapper2a",
+                        "https://example.com/error/wrapper2b"
+                ),
+                root.getWrapperChainErrorUrls()
+        );
+    }
+
+    private static String fallbackVast(String fallbackOnNoAd, String otherAds) {
+        return "<VAST version=\"4.3\"><Ad id=\"wrapper\"><Wrapper" + fallbackOnNoAd + ">"
+               + "<AdSystem>test</AdSystem>"
+               + "<VASTAdTagURI><![CDATA[https://example.com/vast.xml]]></VASTAdTagURI>"
+               + "</Wrapper></Ad>"
+               + otherAds
+               + "</VAST>";
+    }
+
+    private static String inlineAd(String id, String adAttributes, boolean playable) {
+        return "<Ad id=\"" + id + "\"" + adAttributes + "><InLine><AdSystem>test</AdSystem><AdTitle>test</AdTitle>"
+               + (playable
+                  ? "<Creatives><Creative><Linear><Duration>00:00:10</Duration><MediaFiles>"
+                    + "<MediaFile delivery=\"progressive\" type=\"video/mp4\" width=\"640\" height=\"480\">"
+                    + "<![CDATA[https://example.com/" + id + ".mp4]]></MediaFile>"
+                    + "</MediaFiles></Linear></Creative></Creatives>"
+                  : "")
+               + "</InLine></Ad>";
+    }
+
+    private static String wrapperVast(String errorElements) {
+        return "<VAST version=\"4.0\"><Ad id=\"wrapper\"><Wrapper>"
+               + "<AdSystem>test</AdSystem>"
+               + "<VASTAdTagURI><![CDATA[https://example.com/vast.xml]]></VASTAdTagURI>"
+               + errorElements
+               + "</Wrapper></Ad></VAST>";
+    }
+
+    private static String inlineVast(String errorElements) {
+        return "<VAST version=\"4.0\"><Ad id=\"inline\"><InLine>"
+               + "<AdSystem>test</AdSystem>"
+               + "<AdTitle>test</AdTitle>"
+               + errorElements
+               + "</InLine></Ad></VAST>";
     }
 
     @Test
@@ -904,5 +1075,143 @@ public class AdResponseParserVastTest {
         creatives.add(mockCreative);
         when(mockInLine.getCreatives()).thenReturn(creatives);
         return mockInLine;
+    }
+
+    private static String verificationXml(String vendor, String url) {
+        return "<AdVerifications><Verification vendor=\"" + vendor + "\">"
+               + "<JavaScriptResource apiFramework=\"omid\"><![CDATA[" + url + "]]></JavaScriptResource>"
+               + "<VerificationParameters><![CDATA[p=1]]></VerificationParameters>"
+               + "</Verification></AdVerifications>";
+    }
+
+    private static AdResponseParserVastHelper wrapperParser(String wrapperChildren) throws VastParseError {
+        return new AdResponseParserVastHelper("<VAST version=\"4.2\"><Ad id=\"w\"><Wrapper>"
+                                              + "<AdSystem>wrapper</AdSystem>"
+                                              + "<VASTAdTagURI><![CDATA[https://example.com/vast]]></VASTAdTagURI>"
+                                              + wrapperChildren
+                                              + "</Wrapper></Ad></VAST>");
+    }
+
+    private static AdResponseParserVastHelper inlineParser(String inlineChildren) throws VastParseError {
+        return new AdResponseParserVastHelper("<VAST version=\"4.2\"><Ad id=\"i\"><InLine>"
+                                              + "<AdSystem>inline</AdSystem>"
+                                              + inlineChildren
+                                              + "</InLine></Ad></VAST>");
+    }
+
+    @Test
+    public void testGetAdVerificationMergesWrapperAndInline() throws Exception {
+        AdResponseParserVastHelper root = wrapperParser(verificationXml("wrapperVendor", "https://wrapper.example.com/omid.js"));
+        AdResponseParserVastHelper middle = wrapperParser("<Extensions><Extension type=\"AdVerifications\">"
+                                                        + verificationXml("extensionVendor", "https://extension.example.com/omid.js")
+                                                        + "</Extension></Extensions>");
+        AdResponseParserVastHelper inline = new AdResponseParserVastHelper(ResourceUtils.convertResourceToString(SAMPLE_GOOD_VAST));
+        root.setWrapper(middle);
+        middle.setWrapper(inline);
+
+        ArrayList<Verification> verifications = root.getAdVerification(root, 0).getVerifications();
+
+        assertEquals(4, verifications.size());
+        assertEquals("wrapperVendor", verifications.get(0).getVendor());
+        assertEquals("https://wrapper.example.com/omid.js", verifications.get(0).getJsResource());
+        assertEquals("extensionVendor", verifications.get(1).getVendor());
+        assertEquals("Prebid1", verifications.get(2).getVendor());
+        assertEquals("Prebid2", verifications.get(3).getVendor());
+    }
+
+    @Test
+    public void testGetAdVerificationWrapperOnly() throws Exception {
+        AdResponseParserVastHelper root = wrapperParser(verificationXml("wrapperVendor", "https://wrapper.example.com/omid.js"));
+        root.setWrapper(inlineParser(""));
+
+        ArrayList<Verification> verifications = root.getAdVerification(root, 0).getVerifications();
+
+        assertEquals(1, verifications.size());
+        assertEquals("wrapperVendor", verifications.get(0).getVendor());
+    }
+
+    @Test
+    public void testGetAdVerificationSkipsDuplicates() throws Exception {
+        String same = verificationXml("vendor", "https://vendor.example.com/omid.js");
+        AdResponseParserVastHelper root = wrapperParser(same);
+        root.setWrapper(inlineParser(same));
+
+        assertEquals(1, root.getAdVerification(root, 0).getVerifications().size());
+    }
+
+    @Test
+    public void testGetAdVerificationSkipsDuplicatesLoadedWithoutParameters() throws Exception {
+        String url = "https://vendor.example.com/omid.js";
+        String script = "<JavaScriptResource apiFramework=\"omid\"><![CDATA[" + url + "]]></JavaScriptResource>";
+        AdResponseParserVastHelper root = wrapperParser("<AdVerifications>"
+                                                        + "<Verification vendor=\"dv\">" + script + "</Verification>"
+                                                        + "</AdVerifications>");
+        AdResponseParserVastHelper middle = wrapperParser("<AdVerifications>"
+                                                          + "<Verification vendor=\"dv\">" + script
+                                                          + "<VerificationParameters/></Verification>"
+                                                          + "</AdVerifications>");
+        AdResponseParserVastHelper inline = inlineParser("<AdVerifications>"
+                                                         + "<Verification>" + script + "</Verification>"
+                                                         + "</AdVerifications>");
+        root.setWrapper(middle);
+        middle.setWrapper(inline);
+
+        ArrayList<Verification> verifications = root.getAdVerification(root, 0).getVerifications();
+
+        assertEquals(1, verifications.size());
+        assertEquals(url, verifications.get(0).getJsResource());
+    }
+
+    @Test
+    public void testGetAdVerificationKeepsSameScriptWithDifferentParameters() throws Exception {
+        AdResponseParserVastHelper root = wrapperParser(verificationXml("vendorA", "https://vendor.example.com/omid.js"));
+        root.setWrapper(inlineParser(verificationXml("vendorB", "https://vendor.example.com/omid.js")));
+
+        ArrayList<Verification> verifications = root.getAdVerification(root, 0).getVerifications();
+
+        assertEquals(2, verifications.size());
+        assertEquals("vendorA", verifications.get(0).getVendor());
+        assertEquals("vendorB", verifications.get(1).getVendor());
+    }
+
+    @Test
+    public void testGetAdVerificationInlineExtensionOnly() throws Exception {
+        AdResponseParserVastHelper vast = new AdResponseParserVastHelper(ResourceUtils.convertResourceToString(ADVERIFICATIONS_IN_EXTENSIONS));
+
+        AdVerifications adVerifications = vast.getAdVerification(vast, 0);
+
+        assertEquals(1, adVerifications.getVerifications().size());
+        assertEquals("prebid", adVerifications.getVerifications().get(0).getVendor());
+    }
+
+    @Test
+    public void testGetAdVerificationEmptyNodeDoesNotHideExtension() throws Exception {
+        AdResponseParserVastHelper vast = inlineParser("<AdVerifications></AdVerifications>"
+                                                       + "<Extensions>"
+                                                       + "<Extension type=\"AdVerifications\"><AdVerifications></AdVerifications></Extension>"
+                                                       + "<Extension type=\"AdVerifications\">"
+                                                       + verificationXml("extensionVendor", "https://extension.example.com/omid.js")
+                                                       + "</Extension></Extensions>");
+
+        ArrayList<Verification> verifications = vast.getAdVerification(vast, 0).getVerifications();
+
+        assertEquals(1, verifications.size());
+        assertEquals("extensionVendor", verifications.get(0).getVendor());
+    }
+
+    @Test
+    public void testGetAdVerificationEmptyWrapperNodeIsIgnored() throws Exception {
+        AdResponseParserVastHelper root = wrapperParser("<AdVerifications></AdVerifications>");
+        root.setWrapper(inlineParser(""));
+
+        assertNull(root.getAdVerification(root, 0));
+    }
+
+    @Test
+    public void testGetAdVerificationNoneInChain() throws Exception {
+        AdResponseParserVastHelper root = wrapperParser("");
+        root.setWrapper(inlineParser(""));
+
+        assertNull(root.getAdVerification(root, 0));
     }
 }

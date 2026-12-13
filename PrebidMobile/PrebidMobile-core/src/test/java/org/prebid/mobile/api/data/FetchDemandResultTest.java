@@ -17,6 +17,7 @@
 package org.prebid.mobile.api.data;
 
 import org.junit.Test;
+import org.prebid.mobile.ResultCode;
 
 import static org.junit.Assert.assertEquals;
 import static org.prebid.mobile.api.data.FetchDemandResult.*;
@@ -24,8 +25,53 @@ import static org.prebid.mobile.api.data.FetchDemandResult.*;
 public class FetchDemandResultTest {
 
     @Test
+    public void toResultCode_MapsEveryResultToTheSameNamedCode() {
+        for (FetchDemandResult result : FetchDemandResult.values()) {
+            String expected = result == SERVER_ERROR ? "PREBID_SERVER_ERROR" : result.name();
+            assertEquals(ResultCode.valueOf(expected), result.toResultCode());
+        }
+    }
+
+    @Test
+    public void fromResultCode_ReversesToResultCode() {
+        for (FetchDemandResult result : FetchDemandResult.values()) {
+            assertEquals(result, FetchDemandResult.fromResultCode(result.toResultCode()));
+        }
+    }
+
+    @Test
+    public void fromResultCode_CodesWithoutCounterpart_NetworkError() {
+        assertEquals(NETWORK_ERROR, FetchDemandResult.fromResultCode(ResultCode.INVALID_NATIVE_REQUEST));
+        assertEquals(NETWORK_ERROR, FetchDemandResult.fromResultCode(ResultCode.INVALID_PREBID_REQUEST_OBJECT));
+    }
+
+    @Test
     public void whenParseErrorMessageAndNoBidsMsg_NoBidsResult() {
         assertEquals(NO_BIDS, FetchDemandResult.parseErrorMessage("No bids"));
+    }
+
+    @Test
+    public void whenParseErrorMessageAndNoCachedBidsMsg_NoCachedBidsResult() {
+        assertEquals(
+                NO_CACHED_BIDS,
+                FetchDemandResult.parseErrorMessage("No bids: No bids with successful Prebid Cache entries were found.")
+        );
+    }
+
+    @Test
+    public void whenParseErrorMessageAndSdkNotInitializedMsg_SdkNotInitializedResult() {
+        assertEquals(
+                SDK_NOT_INITIALIZED,
+                FetchDemandResult.parseErrorMessage("Failed to load bids: Prebid SDK is not initialized. Initialization is still in progress.")
+        );
+    }
+
+    @Test
+    public void whenParseErrorMessageAndRequestDeadlineMsg_TimeoutResult() {
+        assertEquals(
+                TIMEOUT,
+                FetchDemandResult.parseErrorMessage("Failed to load bids: Timeout: the bid request did not finish within 6000 ms.")
+        );
     }
 
     @Test

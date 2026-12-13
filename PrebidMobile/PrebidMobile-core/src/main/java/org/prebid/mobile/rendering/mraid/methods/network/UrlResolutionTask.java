@@ -57,7 +57,7 @@ public class UrlResolutionTask extends AsyncTask<String, Void, String> {
         // at zero also keeps a negative value away from setConnectTimeout, which would
         // throw.
         final int configuredConnectMillis = Math.max(0, PrebidMobile.getTimeoutMillis());
-        final int configuredReadMillis = Math.max(0, BaseNetworkTask.readTimeoutMillis());
+        final int configuredReadMillis = Math.max(0, BaseNetworkTask.getReadTimeoutMillis());
         // Summed as a long: both are ints, and their sum overflows for a very large
         // configured timeout, which would put the deadline in the past and stop the
         // chain being resolved at all.

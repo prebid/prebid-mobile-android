@@ -20,7 +20,8 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
-import android.view.WindowManager;
+import android.hardware.display.DisplayManager;
+import android.view.Display;
 import org.prebid.mobile.LogUtil;
 
 public class OrientationBroadcastReceiver extends BroadcastReceiver {
@@ -62,9 +63,18 @@ public class OrientationBroadcastReceiver extends BroadcastReceiver {
         LogUtil.debug(TAG, "handleOrientationChange currentRotation = " + currentRotation);
     }
 
+    /**
+     * Reads the rotation through DisplayManager. Unlike WindowManager, it can be used from the
+     * application context without StrictMode's incorrect-context-use violation. Without a primary
+     * display it returns the last rotation, so the orientation doesn't count as changed.
+     */
     private int getDisplayRotation() {
-        WindowManager wm = (WindowManager) applicationContext.getSystemService(Context.WINDOW_SERVICE);
-        return wm.getDefaultDisplay().getRotation();
+        Context context = applicationContext;
+        DisplayManager displayManager = context != null
+                ? (DisplayManager) context.getSystemService(Context.DISPLAY_SERVICE)
+                : null;
+        Display display = displayManager != null ? displayManager.getDisplay(Display.DEFAULT_DISPLAY) : null;
+        return display != null ? display.getRotation() : lastRotation;
     }
 
     public void register(final Context context) {

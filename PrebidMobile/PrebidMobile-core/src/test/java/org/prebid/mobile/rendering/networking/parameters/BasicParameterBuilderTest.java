@@ -32,6 +32,8 @@ import android.app.Activity;
 import android.content.Context;
 import android.content.res.Configuration;
 
+import androidx.annotation.NonNull;
+
 import com.google.common.collect.Sets;
 
 import org.assertj.core.util.Lists;
@@ -45,14 +47,19 @@ import org.junit.runner.RunWith;
 import org.prebid.mobile.AdSize;
 import org.prebid.mobile.BannerAdUnit;
 import org.prebid.mobile.BannerParameters;
+import org.prebid.mobile.EidsPlacement;
+import org.prebid.mobile.api.eid.ExtendedId;
 import org.prebid.mobile.ExternalUserId;
 import org.prebid.mobile.NativeTitleAsset;
 import org.prebid.mobile.PrebidMobile;
 import org.prebid.mobile.Signals;
 import org.prebid.mobile.TargetingParams;
 import org.prebid.mobile.VideoParameters;
+import org.prebid.mobile.api.rendering.PrebidRenderer;
 import org.prebid.mobile.api.data.AdFormat;
 import org.prebid.mobile.api.data.AdUnitFormat;
+import org.prebid.mobile.api.eid.ExtendedIdProvider;
+import org.prebid.mobile.api.plugin.PluginCapability;
 import org.prebid.mobile.api.rendering.pluginrenderer.PrebidMobilePluginRegister;
 import org.prebid.mobile.api.rendering.pluginrenderer.PrebidMobilePluginRenderer;
 import org.prebid.mobile.configuration.AdUnitConfiguration;
@@ -82,6 +89,7 @@ import org.robolectric.annotation.Config;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.EnumSet;
+import java.util.HashSet;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Set;
@@ -97,6 +105,19 @@ public class BasicParameterBuilderTest {
     private static final String USER_KEYWORDS = "keywords";
     private static final String USER_CUSTOM = "custom";
     private static final String USER_BUYER_ID = "bid";
+    /**
+     * What master (before extended ID providers) sends in {@code user.ext.eids} and {@code user.eids}
+     * for the input of the test that uses it, with SharedID replaced by a placeholder.
+     */
+    private static final String EXPECTED_EIDS_WITHOUT_PROVIDERS = "["
+            + "{\"ext\":{\"rtiPartner\":\"TDID\"},\"uids\":[{\"atype\":1,\"id\":\"111111111111\"}],\"source\":\"adserver.org\"},"
+            + "{\"uids\":[{\"atype\":2,\"id\":\"222\"}],\"source\":\"netid.de\"},"
+            + "{\"mm\":3,\"uids\":[{\"atype\":3,\"id\":\"_fl7bV96WjZsbiUyQnJlQ3g4ckh5a1N\"}],\"source\":\"criteo.com\",\"matcher\":\"criteo.com\",\"inserter\":\"prebid.org\"},"
+            + "{\"uids\":[{\"atype\":3,\"id\":\"AjfowMv4ZHZQJFM8TpiUnYEyA81Vdgg\"}],\"source\":\"liveramp.com\"},"
+            + "SHARED_ID_JSON"
+            + "]";
+    private static final String EXPECTED_USER_WITHOUT_PROVIDERS =
+            "{\"ext\":{\"eids\":" + EXPECTED_EIDS_WITHOUT_PROVIDERS + "},\"eids\":" + EXPECTED_EIDS_WITHOUT_PROVIDERS + "}";
     private PrebidMobilePluginRenderer otherPlugin = FakePrebidMobilePluginRenderer.getFakePrebidRenderer(null, null, true, "FakePlugin", "1.0");
 
     private Context context;
@@ -108,6 +129,9 @@ public class BasicParameterBuilderTest {
         context = Robolectric.buildActivity(Activity.class).create().get();
         ManagersResolver.getInstance().prepare(context);
         TargetingParams.setExternalUserIds(null);
+
+        PrebidMobilePluginRegister.getInstance().unregisterAllPlugins();
+        PrebidMobile.registerPluginRenderer(new PrebidRenderer());
     }
 
     @After
@@ -118,6 +142,7 @@ public class BasicParameterBuilderTest {
         TargetingParams.setOmidPartnerName(null);
         TargetingParams.setOmidPartnerVersion(null);
         TargetingParams.setGlobalOrtbConfig(null);
+        TargetingParams.setUserExt(null);
         TargetingParams.setExternalUserIds(null);
 
         PrebidMobile.clearStoredBidResponses();
@@ -125,7 +150,9 @@ public class BasicParameterBuilderTest {
         PrebidMobile.setPrebidServerAccountId("");
         PrebidMobile.setAuctionSettingsId(null);
 
-        PrebidMobile.unregisterPluginRenderer(otherPlugin);
+        PrebidMobilePluginRegister.getInstance().unregisterAllPlugins();
+        TargetingParams.setSendSharedId(false);
+        PluginCapability.EXTENDED_IDS.getRegistry().removeAll();
     }
 
     @Test
@@ -718,6 +745,364 @@ public class BasicParameterBuilderTest {
     }
 
     @Test
+    public void whenAppendParametersWithExternalUserIds_SharedUserExtIsNotModified() throws JSONException {
+        AdUnitConfiguration adConfiguration = new AdUnitConfiguration();
+        adConfiguration.setAdFormat(AdFormat.BANNER);
+        adConfiguration.addSize(new AdSize(320, 50));
+
+        Ext publisherUserExt = new Ext();
+        publisherUserExt.put("custom", "value");
+        TargetingParams.setUserExt(publisherUserExt);
+        TargetingParams.setExternalUserIds(List.of(
+                new ExternalUserId("adserver1.com", List.of(new ExternalUserId.UniqueId("11", 1)))
+        ));
+
+        AdRequestInput firstRequest = new AdRequestInput();
+        new BasicParameterBuilder(adConfiguration, context.getResources(), browserActivityAvailable)
+                .appendBuilderParameters(firstRequest);
+
+        JSONObject firstUserExt = firstRequest.getBidRequest().getUser().getJsonObject().getJSONObject("ext");
+        assertTrue(firstUserExt.has("eids"));
+        assertFalse(publisherUserExt.getMap().containsKey("eids"));
+
+        TargetingParams.setExternalUserIds(null);
+        AdRequestInput secondRequest = new AdRequestInput();
+        new BasicParameterBuilder(adConfiguration, context.getResources(), browserActivityAvailable)
+                .appendBuilderParameters(secondRequest);
+
+        JSONObject secondUserExt = secondRequest.getBidRequest().getUser().getJsonObject().getJSONObject("ext");
+        assertEquals("value", secondUserExt.getString("custom"));
+        assertFalse(secondUserExt.has("eids"));
+    }
+
+    @Test
+    public void whenExtendedIdProviderSuppliesOpenRtb26Eid_provenanceFieldsReachUserEids() throws JSONException {
+        AdUnitConfiguration adConfiguration = new AdUnitConfiguration();
+        adConfiguration.setAdFormat(AdFormat.BANNER);
+        adConfiguration.addSize(new AdSize(320, 50));
+
+        ExternalUserId eid = new ExternalUserId(
+                "id5-sync.com",
+                List.of(new ExternalUserId.UniqueId("id5-value", 1))
+        );
+        eid.setInserter("prebid.org");
+        eid.setMatcher("id5-sync.com");
+        eid.setMm(3);
+
+        ExtendedIdProvider provider = new TestExtendedIdProvider("test-provider", eid);
+
+        PrebidMobile.setEidsPlacement(EidsPlacement.COMPATIBLE);
+        PrebidMobile.registerPlugin(provider, PluginCapability.EXTENDED_IDS);
+        try {
+            AdRequestInput adRequestInput = new AdRequestInput();
+            new BasicParameterBuilder(adConfiguration, context.getResources(), browserActivityAvailable)
+                    .appendBuilderParameters(adRequestInput);
+
+            // getJsonObject() runs placeEids(), which promotes EIDs to user.eids (OpenRTB 2.6).
+            JSONObject user = adRequestInput.getBidRequest().getJsonObject().getJSONObject("user");
+
+            JSONObject userEid = findEidBySource(user.getJSONArray("eids"), "id5-sync.com");
+            assertNotNull(userEid);
+            assertEquals("prebid.org", userEid.getString("inserter"));
+            assertEquals("id5-sync.com", userEid.getString("matcher"));
+            assertEquals(3, userEid.getInt("mm"));
+            assertEquals("id5-value", userEid.getJSONArray("uids").getJSONObject(0).getString("id"));
+
+            // COMPATIBLE placement mirrors the same provenance fields into user.ext.eids (OpenRTB 2.5).
+            JSONObject extEid = findEidBySource(user.getJSONObject("ext").getJSONArray("eids"), "id5-sync.com");
+            assertNotNull(extEid);
+            assertEquals("prebid.org", extEid.getString("inserter"));
+            assertEquals("id5-sync.com", extEid.getString("matcher"));
+            assertEquals(3, extEid.getInt("mm"));
+        } finally {
+            PrebidMobile.unregisterPlugin(provider, PluginCapability.EXTENDED_IDS);
+            PrebidMobile.setEidsPlacement(EidsPlacement.COMPATIBLE);
+        }
+    }
+
+    @Test
+    public void whenExtendedIdProvidersRegistered_staticAndSharedIdComeFirstAndDuplicateSourcesAreSkipped() throws JSONException {
+        TargetingParams.addExternalUserId(new ExternalUserId("static.com", List.of(new ExternalUserId.UniqueId("static", 1))));
+        TargetingParams.setSendSharedId(true);
+        PrebidMobile.registerPlugin(new TestExtendedIdProvider(
+                "first",
+                new ExternalUserId("static.com", List.of(new ExternalUserId.UniqueId("first-static", 1))),
+                new ExternalUserId("vendor.com", List.of(new ExternalUserId.UniqueId("first-vendor", 1)))
+        ), PluginCapability.EXTENDED_IDS);
+        PrebidMobile.registerPlugin(new TestExtendedIdProvider(
+                "second",
+                new ExternalUserId("vendor.com", List.of(new ExternalUserId.UniqueId("second-vendor", 1))),
+                new ExternalUserId("pubcid.org", List.of(new ExternalUserId.UniqueId("second-shared", 1))),
+                ExtendedId.wrap(new JSONObject("{\"source\":\"raw.com\",\"uids\":[{\"id\":\"raw\",\"atype\":3}]}"))
+        ), PluginCapability.EXTENDED_IDS);
+
+        JSONArray eids = buildUserExtEids();
+
+        assertEquals(4, eids.length());
+        assertEquals("static.com", eids.getJSONObject(0).getString("source"));
+        assertEquals("static", firstUid(eids.getJSONObject(0)));
+        assertEquals("pubcid.org", eids.getJSONObject(1).getString("source"));
+        assertEquals(TargetingParams.getSharedId().getUniqueIds().get(0).getId(), firstUid(eids.getJSONObject(1)));
+        assertEquals("vendor.com", eids.getJSONObject(2).getString("source"));
+        assertEquals("first-vendor", firstUid(eids.getJSONObject(2)));
+        assertEquals("raw.com", eids.getJSONObject(3).getString("source"));
+        assertEquals("raw", firstUid(eids.getJSONObject(3)));
+        assertEquals(3, eids.getJSONObject(3).getJSONArray("uids").getJSONObject(0).getInt("atype"));
+    }
+
+    @Test
+    public void whenExtendedIdJsonThrowsOrIsEmpty_onlyThatIdIsSkipped() throws JSONException {
+        ExtendedId throwing = new ExtendedId() {
+            @NonNull
+            @Override
+            public String getSource() {
+                return "throwing.com";
+            }
+
+            @Override
+            public JSONObject getJson() {
+                throw new IllegalStateException("boom");
+            }
+        };
+        ExtendedId empty = new ExtendedId() {
+            @NonNull
+            @Override
+            public String getSource() {
+                return "empty.com";
+            }
+
+            @Override
+            public JSONObject getJson() {
+                return new JSONObject();
+            }
+        };
+        PrebidMobile.registerPlugin(new TestExtendedIdProvider(
+                "vendor",
+                throwing,
+                empty,
+                new ExternalUserId("good.com", List.of(new ExternalUserId.UniqueId("good", 1)))
+        ), PluginCapability.EXTENDED_IDS);
+
+        JSONArray eids = buildUserExtEids();
+
+        assertEquals(1, eids.length());
+        assertEquals("good.com", eids.getJSONObject(0).getString("source"));
+    }
+
+    @Test
+    public void whenNoExtendedIdProviderRegistered_userIsTheSameAsBeforeProviders() throws JSONException {
+        // The expected JSON is what master (before extended ID providers) builds for the same input,
+        // with SharedID replaced by a placeholder because its value is random.
+        AdUnitConfiguration adConfiguration = new AdUnitConfiguration();
+        adConfiguration.setAdFormat(AdFormat.BANNER);
+        adConfiguration.addSize(new AdSize(320, 50));
+
+        ExternalUserId id1 = new ExternalUserId("adserver.org", List.of(new ExternalUserId.UniqueId("111111111111", 1)));
+        id1.setExt(new HashMap<String, Object>() {{
+            put("rtiPartner", "TDID");
+        }});
+        ExternalUserId id2 = new ExternalUserId("netid.de", List.of(new ExternalUserId.UniqueId("999888777", 2)));
+        ExternalUserId id3 = new ExternalUserId("criteo.com", List.of(new ExternalUserId.UniqueId("_fl7bV96WjZsbiUyQnJlQ3g4ckh5a1N", 3)));
+        id3.setInserter("prebid.org");
+        id3.setMatcher("criteo.com");
+        id3.setMm(3);
+        ExternalUserId id4 = new ExternalUserId("liveramp.com", List.of(new ExternalUserId.UniqueId("AjfowMv4ZHZQJFM8TpiUnYEyA81Vdgg", 3)));
+        // No unique IDs, so it is not sent.
+        ExternalUserId id5 = new ExternalUserId("adserver3.com", List.of());
+        // The same source as id2, so it replaces id2.
+        ExternalUserId id6 = new ExternalUserId("netid.de", List.of(new ExternalUserId.UniqueId("222", 2)));
+        TargetingParams.setExternalUserIds(Arrays.asList(id1, id2, id3, id4, id5, id6));
+        TargetingParams.setSendSharedId(true);
+
+        AdRequestInput adRequestInput = new AdRequestInput();
+        new BasicParameterBuilder(adConfiguration, context.getResources(), browserActivityAvailable)
+                .appendBuilderParameters(adRequestInput);
+
+        String user = adRequestInput.getBidRequest().getJsonObject().getJSONObject("user").toString();
+        String sharedId = TargetingParams.getSharedId().getJson().toString();
+        assertEquals(EXPECTED_USER_WITHOUT_PROVIDERS, user.replace(sharedId, "SHARED_ID_JSON"));
+    }
+
+    @Test
+    public void whenEidsPlacementIsOpenRtb26_providerIdsAreOnlyInUserEids() throws JSONException {
+        TargetingParams.addExternalUserId(new ExternalUserId("static.com", List.of(new ExternalUserId.UniqueId("static", 1))));
+        PrebidMobile.registerPlugin(new TestExtendedIdProvider(
+                "vendor",
+                new ExternalUserId("vendor.com", List.of(new ExternalUserId.UniqueId("vendor", 1)))
+        ), PluginCapability.EXTENDED_IDS);
+        PrebidMobile.setEidsPlacement(EidsPlacement.OPEN_RTB_2_6);
+        try {
+            JSONObject user = buildUser();
+
+            JSONArray eids = user.getJSONArray("eids");
+            assertEquals(2, eids.length());
+            assertEquals("static", firstUid(findEidBySource(eids, "static.com")));
+            assertEquals("vendor", firstUid(findEidBySource(eids, "vendor.com")));
+            assertFalse(user.has("ext") && user.getJSONObject("ext").has("eids"));
+        } finally {
+            PrebidMobile.setEidsPlacement(EidsPlacement.COMPATIBLE);
+        }
+    }
+
+    @Test
+    public void whenExternalUserIdHasEmptySource_itIsNotSent() throws JSONException {
+        TargetingParams.addExternalUserId(new ExternalUserId("", List.of(new ExternalUserId.UniqueId("empty", 1))));
+        TargetingParams.addExternalUserId(new ExternalUserId("good.com", List.of(new ExternalUserId.UniqueId("good", 1))));
+
+        JSONArray eids = buildUserExtEids();
+
+        assertEquals(1, eids.length());
+        assertEquals("good.com", eids.getJSONObject(0).getString("source"));
+    }
+
+    @Test
+    public void whenEveryExtendedIdIsDropped_noEidsAreSent() throws JSONException {
+        TargetingParams.addExternalUserId(new ExternalUserId("", List.of(new ExternalUserId.UniqueId("empty", 1))));
+        TargetingParams.addExternalUserId(new ExternalUserId("no-uids.com", List.of()));
+        PrebidMobile.registerPlugin(new TestExtendedIdProvider(
+                "vendor",
+                new ExternalUserId("vendor.com", List.of())
+        ), PluginCapability.EXTENDED_IDS);
+
+        JSONObject user = buildUser();
+
+        assertFalse(user.has("eids"));
+        assertFalse(user.has("ext") && user.getJSONObject("ext").has("eids"));
+    }
+
+    @Test
+    public void whenFirstProviderIdIsInvalid_aLaterProviderIdFromTheSameSourceIsSent() throws JSONException {
+        PrebidMobile.registerPlugin(new TestExtendedIdProvider(
+                "first",
+                new ExternalUserId("id5-sync.com", List.of())
+        ), PluginCapability.EXTENDED_IDS);
+        PrebidMobile.registerPlugin(new TestExtendedIdProvider(
+                "second",
+                new ExternalUserId("id5-sync.com", List.of(new ExternalUserId.UniqueId("second", 1)))
+        ), PluginCapability.EXTENDED_IDS);
+
+        JSONArray eids = buildUserExtEids();
+
+        assertEquals(1, eids.length());
+        assertEquals("id5-sync.com", eids.getJSONObject(0).getString("source"));
+        assertEquals("second", firstUid(eids.getJSONObject(0)));
+    }
+
+    @Test
+    public void whenPublisherUserExtHasEids_theSdkIdsAreAppendedAfterThem() throws JSONException {
+        JSONArray publisherEids = new JSONArray()
+                .put(new JSONObject("{\"source\":\"publisher.com\",\"uids\":[{\"id\":\"publisher\",\"atype\":1}]}"));
+        Ext publisherUserExt = new Ext();
+        publisherUserExt.put("eids", publisherEids);
+        TargetingParams.setUserExt(publisherUserExt);
+        TargetingParams.addExternalUserId(new ExternalUserId("static.com", List.of(new ExternalUserId.UniqueId("static", 1))));
+        PrebidMobile.registerPlugin(new TestExtendedIdProvider(
+                "vendor",
+                new ExternalUserId("vendor.com", List.of(new ExternalUserId.UniqueId("vendor", 1)))
+        ), PluginCapability.EXTENDED_IDS);
+
+        JSONArray eids = buildUserExtEids();
+
+        assertEquals(3, eids.length());
+        assertEquals("publisher", firstUid(eids.getJSONObject(0)));
+        assertEquals("static", firstUid(eids.getJSONObject(1)));
+        assertEquals("vendor", firstUid(eids.getJSONObject(2)));
+        // The publisher's own array is not changed.
+        assertEquals(1, publisherEids.length());
+    }
+
+    @Test
+    public void whenStaticIdJsonCantBeEncoded_itIsSkippedAndTheRequestIsStillEncoded() throws JSONException {
+        ExternalUserId notEncodable = new ExternalUserId("nan.com", List.of(new ExternalUserId.UniqueId("nan", 1)));
+        HashMap<String, Object> ext = new HashMap<>();
+        ext.put("score", Double.NaN);
+        notEncodable.setExt(ext);
+        TargetingParams.addExternalUserId(notEncodable);
+        TargetingParams.addExternalUserId(new ExternalUserId("static.com", List.of(new ExternalUserId.UniqueId("static", 1))));
+
+        AdRequestInput adRequestInput = buildRequest();
+        String request = adRequestInput.getBidRequest().getJsonObject().toString();
+
+        assertNotNull(request);
+        JSONArray eids = new JSONObject(request).getJSONObject("user").getJSONArray("eids");
+        assertEquals(1, eids.length());
+        assertEquals("static.com", eids.getJSONObject(0).getString("source"));
+    }
+
+    private AdRequestInput buildRequest() {
+        AdUnitConfiguration adConfiguration = new AdUnitConfiguration();
+        adConfiguration.setAdFormat(AdFormat.BANNER);
+        adConfiguration.addSize(new AdSize(320, 50));
+
+        AdRequestInput adRequestInput = new AdRequestInput();
+        new BasicParameterBuilder(adConfiguration, context.getResources(), browserActivityAvailable)
+                .appendBuilderParameters(adRequestInput);
+        return adRequestInput;
+    }
+
+    /**
+     * Returns {@code user} as it is sent, after the EIDs are placed for the EID placement.
+     */
+    private JSONObject buildUser() throws JSONException {
+        AdUnitConfiguration adConfiguration = new AdUnitConfiguration();
+        adConfiguration.setAdFormat(AdFormat.BANNER);
+        adConfiguration.addSize(new AdSize(320, 50));
+
+        AdRequestInput adRequestInput = new AdRequestInput();
+        new BasicParameterBuilder(adConfiguration, context.getResources(), browserActivityAvailable)
+                .appendBuilderParameters(adRequestInput);
+        return adRequestInput.getBidRequest().getJsonObject().getJSONObject("user");
+    }
+
+    private JSONArray buildUserExtEids() throws JSONException {
+        AdUnitConfiguration adConfiguration = new AdUnitConfiguration();
+        adConfiguration.setAdFormat(AdFormat.BANNER);
+        adConfiguration.addSize(new AdSize(320, 50));
+
+        AdRequestInput adRequestInput = new AdRequestInput();
+        new BasicParameterBuilder(adConfiguration, context.getResources(), browserActivityAvailable)
+                .appendBuilderParameters(adRequestInput);
+        return adRequestInput.getBidRequest().getUser().getJsonObject().getJSONObject("ext").getJSONArray("eids");
+    }
+
+    private static String firstUid(JSONObject eid) throws JSONException {
+        return eid.getJSONArray("uids").getJSONObject(0).getString("id");
+    }
+
+    private static class TestExtendedIdProvider implements ExtendedIdProvider {
+
+        private final Info info;
+        private final List<ExtendedId> ids;
+
+        TestExtendedIdProvider(String name, ExtendedId... ids) {
+            this.info = new Info(name, "1.0");
+            this.ids = Arrays.asList(ids);
+        }
+
+        @NonNull
+        @Override
+        public Info getProviderInfo() {
+            return info;
+        }
+
+        @NonNull
+        @Override
+        public List<ExtendedId> getExtendedIds() {
+            return ids;
+        }
+    }
+
+    private static JSONObject findEidBySource(JSONArray eids, String source) throws JSONException {
+        for (int i = 0; i < eids.length(); i++) {
+            JSONObject eid = eids.getJSONObject(i);
+            if (source.equals(eid.optString("source"))) {
+                return eid;
+            }
+        }
+        return null;
+    }
+
+    @Test
     public void whenAppendParametersAndUseExternalBrowserFalseAndBrowserActivityAvailable_ClickBrowserEqualsZero() {
         AdUnitConfiguration adConfiguration = new AdUnitConfiguration();
         adConfiguration.setAdFormat(AdFormat.BANNER);
@@ -785,6 +1170,30 @@ public class BasicParameterBuilderTest {
         assertNull(firstImp.nativeObj);
         assertNotNull(firstImp.banner);
         assertNotNull(firstImp.video);
+    }
+
+    @Test
+    public void testMultiFormatBannerAdUnit_bannerAndVideoObjectsAreNotNullAndImpIsNotInterstitial() {
+        AdUnitConfiguration configuration = new AdUnitConfiguration();
+        configuration.addSize(new AdSize(300, 250));
+        configuration.setAdUnitFormats(EnumSet.of(AdUnitFormat.BANNER, AdUnitFormat.VIDEO), false);
+
+        assertEquals(EnumSet.of(AdFormat.BANNER, AdFormat.VAST), configuration.getAdFormats());
+
+        BasicParameterBuilder builder = new BasicParameterBuilder(configuration, null, false);
+
+        AdRequestInput adRequestInput = new AdRequestInput();
+        builder.appendBuilderParameters(adRequestInput);
+
+        BidRequest bidRequest = adRequestInput.getBidRequest();
+        Imp firstImp = bidRequest.getImp().iterator().next();
+
+        assertNotNull(firstImp);
+
+        assertNull(firstImp.nativeObj);
+        assertNotNull(firstImp.banner);
+        assertNotNull(firstImp.video);
+        assertEquals(Integer.valueOf(0), firstImp.instl);
     }
 
     @Test
@@ -945,21 +1354,28 @@ public class BasicParameterBuilderTest {
         assertNotNull(video);
         assertNotNull(video.w);
         assertNotNull(video.h);
-        assertEquals(new Integer(5), video.placement);
-        assertEquals(new Integer(1), video.linearity);
-        assertEquals(new Integer(1), video.playbackend);
         assertArrayEquals(new int[]{3}, video.delivery);
-        assertArrayEquals(new String[]{"video/mp4", "video/3gpp", "video/webm", "video/mkv"}, video.mimes);
-        assertArrayEquals(new int[]{2, 5}, video.protocols);
 
-        assertNull(video.minduration);
-        assertNull(video.maxduration);
-        assertNull(video.api);
-        assertNull(video.minbitrate);
-        assertNull(video.maxbitrate);
-        assertNull(video.playbackmethod);
+        // The rendering API defaults the interstitial keeps, because VideoParameters has no say
+        // over them.
+        assertEquals(new Integer(1), video.playbackend);
+
+        // Everything the publisher set overrides the rendering API default, as on iOS.
+        assertEquals(new Integer(2), video.placement);
+        assertEquals(new Integer(4), video.plcmt);
+        assertEquals(new Integer(1), video.linearity);
+        assertEquals(new Integer(101), video.minduration);
+        assertEquals(new Integer(102), video.maxduration);
+        assertEquals(new Integer(201), video.minbitrate);
+        assertEquals(new Integer(202), video.maxbitrate);
+        assertEquals(new Integer(0), video.startDelay);
+        assertEquals(Integer.valueOf(1), video.skippable);
+        assertArrayEquals(new String[]{"Mime1", "Mime2"}, video.mimes);
+        assertArrayEquals(new int[]{11, 12}, video.protocols);
+        assertArrayEquals(new int[]{21, 22}, video.api);
+        assertArrayEquals(new int[]{31, 32}, video.playbackmethod);
+
         assertNull(video.pos);
-        assertNull(video.startDelay);
     }
 
     @Test
@@ -1021,21 +1437,88 @@ public class BasicParameterBuilderTest {
         assertNotNull(video);
         assertNotNull(video.w);
         assertNotNull(video.h);
-        assertEquals(new Integer(5), video.placement);
+        assertArrayEquals(new int[]{3}, video.delivery);
+
+        // The rendering API default the banner keeps, because VideoParameters has no say over it.
+        assertEquals(new Integer(2), video.playbackend);
+
+        // Everything the publisher set overrides the rendering API default, as on iOS.
+        assertEquals(new Integer(2), video.placement);
+        assertEquals(new Integer(4), video.plcmt);
+        assertEquals(new Integer(1), video.linearity);
+        assertEquals(new Integer(101), video.minduration);
+        assertEquals(new Integer(102), video.maxduration);
+        assertEquals(new Integer(201), video.minbitrate);
+        assertEquals(new Integer(202), video.maxbitrate);
+        assertEquals(new Integer(0), video.startDelay);
+        assertEquals(Integer.valueOf(1), video.skippable);
+        assertArrayEquals(new String[]{"Mime1", "Mime2"}, video.mimes);
+        assertArrayEquals(new int[]{11, 12}, video.protocols);
+        assertArrayEquals(new int[]{21, 22}, video.api);
+        assertArrayEquals(new int[]{31, 32}, video.playbackmethod);
+
+        assertNull(video.pos);
+    }
+
+    @Test
+    public void testRenderingApiVideoParameters_partial_keepsDefaultsForUnsetFields() {
+        AdUnitConfiguration configuration = new AdUnitConfiguration();
+        configuration.setIsOriginalAdUnit(false);
+        configuration.setAdFormat(AdFormat.VAST);
+
+        ArrayList<String> mimes = new ArrayList<>(1);
+        mimes.add("video/mp4");
+        VideoParameters parameters = new VideoParameters(mimes);
+        parameters.setMaxDuration(30);
+        configuration.setVideoParameters(parameters);
+
+        BasicParameterBuilder builder = new BasicParameterBuilder(
+            configuration,
+            context.getResources(),
+            browserActivityAvailable
+        );
+        AdRequestInput adRequestInput = new AdRequestInput();
+        builder.appendBuilderParameters(adRequestInput);
+        BidRequest bidRequest = adRequestInput.getBidRequest();
+        Imp imp = bidRequest.getImp().iterator().next();
+
+        Video video = imp.getVideo();
+        assertNotNull(video);
+        assertArrayEquals(new String[]{"video/mp4"}, video.mimes);
+        assertEquals(new Integer(30), video.maxduration);
+
+        // Untouched by the publisher, so the rendering API defaults stand.
+        assertArrayEquals(new int[]{2, 5}, video.protocols);
         assertEquals(new Integer(1), video.linearity);
         assertEquals(new Integer(2), video.playbackend);
-        assertArrayEquals(new int[]{3}, video.delivery);
-        assertArrayEquals(new String[]{"video/mp4", "video/3gpp", "video/webm", "video/mkv"}, video.mimes);
-        assertArrayEquals(new int[]{2, 5}, video.protocols);
-
+        assertEquals(new Integer(5), video.placement);
         assertNull(video.minduration);
-        assertNull(video.maxduration);
-        assertNull(video.api);
-        assertNull(video.minbitrate);
-        assertNull(video.maxbitrate);
-        assertNull(video.playbackmethod);
-        assertNull(video.pos);
-        assertNull(video.startDelay);
+    }
+
+    @Test
+    public void testRenderingApiVideoParameters_placementType_isOverriddenByVideoParameters() {
+        AdUnitConfiguration configuration = new AdUnitConfiguration();
+        configuration.setIsOriginalAdUnit(false);
+        configuration.setAdFormat(AdFormat.VAST);
+        configuration.setPlacementType(PlacementType.IN_BANNER);
+
+        VideoParameters parameters = new VideoParameters(null);
+        parameters.setPlacement(Signals.Placement.InFeed);
+        configuration.setVideoParameters(parameters);
+
+        BasicParameterBuilder builder = new BasicParameterBuilder(
+            configuration,
+            context.getResources(),
+            browserActivityAvailable
+        );
+        AdRequestInput adRequestInput = new AdRequestInput();
+        builder.appendBuilderParameters(adRequestInput);
+        BidRequest bidRequest = adRequestInput.getBidRequest();
+        Imp imp = bidRequest.getImp().iterator().next();
+
+        Video video = imp.getVideo();
+        assertNotNull(video);
+        assertEquals(Signals.Placement.InFeed.getValue(), video.placement.intValue());
     }
 
     @Test
@@ -1103,9 +1586,14 @@ public class BasicParameterBuilderTest {
         JSONObject sdkObj = prebidObj.getJSONObject("sdk");
         JSONArray renderersObj = sdkObj.getJSONArray(PluginRendererList.RENDERERS_KEY);
         // Default plugin is indexed and additional plugin is indexed
-        assertTrue(renderersObj.length() == 2);
-        assertEquals(((JSONObject)renderersObj.get(0)).get("name"), otherPlugin.getName());
-        assertEquals(((JSONObject)renderersObj.get(1)).get("name"), PrebidMobilePluginRegister.PREBID_MOBILE_RENDERER_NAME);
+        assertEquals(2, renderersObj.length());
+
+        Set<String> rendererNames = new HashSet<>();
+        for (int i = 0; i < renderersObj.length(); i++) {
+            rendererNames.add(renderersObj.getJSONObject(i).getString("name"));
+        }
+        assertTrue(rendererNames.contains(otherPlugin.getName()));
+        assertTrue(rendererNames.contains(PrebidMobilePluginRegister.PREBID_MOBILE_RENDERER_NAME));
     }
 
     @Test

@@ -2,70 +2,174 @@ package org.prebid.mobile;
 
 import static org.hamcrest.Matchers.hasItem;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.assertThat;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
-
-import android.app.Application;
-import android.content.Context;
+import android.os.Looper;
 import android.view.View;
 
+import org.json.JSONArray;
+import org.json.JSONObject;
+import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.prebid.mobile.reflection.Reflection;
 import org.prebid.mobile.test.utils.ResourceUtils;
 import org.robolectric.RobolectricTestRunner;
+import org.robolectric.Shadows;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 
 @RunWith(RobolectricTestRunner.class)
 public class PrebidNativeAdTest {
 
+    @Before
+    public void setUp() {
+        CacheManager.clear();
+    }
+
+    @Test
+    public void cachedNativeAdResolvesPricesInClickAndTrackingUrls() throws Exception {
+        String url = "https://example.test/?plain=${AUCTION_PRICE}&encoded=${AUCTION_PRICE:B64}&legacy={AUCTION_PRICE}";
+        JSONObject bid = new JSONObject(ResourceUtils.convertResourceToString("PrebidServerValidResponsePrebidNativeNativeBid.json"));
+        JSONObject nativeAd = new JSONObject(bid.getString("adm"));
+        nativeAd.getJSONObject("link").put("url", url).put("clicktrackers", new JSONArray().put(url));
+        nativeAd.put("eventtrackers", new JSONArray().put(new JSONObject().put("event", 1).put("method", 1).put("url", url)));
+        nativeAd.put("imptrackers", new JSONArray().put(url));
+        bid.put("adm", nativeAd.toString());
+        assertNativeUrls(bid, "https://example.test/?plain=0.05&encoded=MC4wNQ==&legacy=0.05");
+
+        bid.remove("price");
+        assertNativeUrls(bid, url);
+        bid.put("price", 0.05);
+        String literal = "https://example.test/literal";
+        nativeAd.getJSONObject("link").put("url", literal).put("clicktrackers", new JSONArray().put(literal));
+        nativeAd.getJSONArray("eventtrackers").getJSONObject(0).put("url", literal);
+        nativeAd.put("imptrackers", new JSONArray().put(literal));
+        bid.put("adm", nativeAd.toString());
+        assertNativeUrls(bid, literal);
+    }
+
+    private void assertNativeUrls(JSONObject bid, String expected) {
+        PrebidNativeAd ad = PrebidNativeAd.create(CacheManager.save(bid.toString()));
+        assertNotNull(ad);
+        assertEquals(expected, ad.getClickUrl());
+        assertEquals(Collections.singletonList(expected), Reflection.getFieldOf(ad, "click_trackers"));
+        assertEquals(Collections.singletonList(expected), PrebidNativeAdTestHelper.reflectAdmImpressionTrackers(ad));
+    }
+
     @Test
     public void registerView_withAllTrackers() {
-        PrebidNativeAd nativeAd = nativeAdFromFile("PrebidNativeAdTest/Full.json");
+        PrebidNativeAd nativeAd = PrebidNativeAdTestHelper.nativeAdFromFile("PrebidNativeAdTest/Full.json");
 
         assertEquals("https://prebid.qa.openx.net//event?t=win&b=5f6bec03-a3ae-4084-b2ae-dedfb0ac01ff&a=b4eb1475-4e3d-4186-97b7-25b6a6cf8618&bidder=openx&ts=1643899069308", nativeAd.getWinEvent());
         assertEquals("https://prebid.qa.openx.net//event?t=imp&b=5f6bec03-a3ae-4084-b2ae-dedfb0ac01ff&a=b4eb1475-4e3d-4186-97b7-25b6a6cf8618&bidder=openx&ts=1643899069308", nativeAd.getImpEvent());
 
-        ArrayList<String> admImpressionTrackers = reflectAdmImpressionTrackers(nativeAd);
-        assertNotNull(admImpressionTrackers);
-        assertEquals(1, admImpressionTrackers.size());
-        assertThat(admImpressionTrackers, hasItem("https://s3-us-west-2.amazonaws.com/omsdk-files/compliance-js/omid-validation-verification-script-v1.js"));
+        // The fixture's only event tracker is the OM SDK verification script (method 2, JS,
+        // custom event 555). It is not an impression pixel and must not be requested as one.
+        assertNull(PrebidNativeAdTestHelper.reflectAdmImpressionTrackers(nativeAd));
 
 
-        nativeAd.registerView(createViewMock(), mock(List.class), mock(PrebidNativeAdEventListener.class));
+        nativeAd.registerView(PrebidNativeAdTestHelper.createViewMock(), mock(List.class), mock(PrebidNativeAdEventListener.class));
 
 
-        ArrayList<ImpressionTracker> trackerObjects = reflectImpressionTrackerObjects(nativeAd);
-        assertEquals(2, trackerObjects.size());
-        assertEquals("https://s3-us-west-2.amazonaws.com/omsdk-files/compliance-js/omid-validation-verification-script-v1.js", reflectImpressionTrackerUrl(trackerObjects.get(0)));
-        assertEquals("https://prebid.qa.openx.net//event?t=imp&b=5f6bec03-a3ae-4084-b2ae-dedfb0ac01ff&a=b4eb1475-4e3d-4186-97b7-25b6a6cf8618&bidder=openx&ts=1643899069308", reflectImpressionTrackerUrl(trackerObjects.get(1)));
+        ArrayList<ImpressionTracker> trackerObjects = PrebidNativeAdTestHelper.reflectImpressionTrackerObjects(nativeAd);
+        assertEquals(1, trackerObjects.size());
+        assertEquals("https://prebid.qa.openx.net//event?t=imp&b=5f6bec03-a3ae-4084-b2ae-dedfb0ac01ff&a=b4eb1475-4e3d-4186-97b7-25b6a6cf8618&bidder=openx&ts=1643899069308", PrebidNativeAdTestHelper.reflectImpressionTrackerUrl(trackerObjects.get(0)));
+    }
+
+    @Test
+    public void parseImpressionTrackers_firesOnlyImagePixelsForMeasuredEvents() throws Exception {
+        JSONObject nativeObj = new JSONObject("{\"eventtrackers\":["
+                + "{\"event\":1,\"method\":1,\"url\":\"https://t.example/imp\"},"
+                + "{\"event\":2,\"method\":1,\"url\":\"https://t.example/mrc50\"},"
+                + "{\"event\":3,\"method\":1,\"url\":\"https://t.example/mrc100\"},"
+                + "{\"event\":4,\"method\":1,\"url\":\"https://t.example/video50\"},"
+                + "{\"event\":555,\"method\":1,\"url\":\"https://t.example/custom\"},"
+                + "{\"event\":1,\"method\":2,\"url\":\"https://t.example/trk.js\"}"
+                + "]}");
+
+        ArrayList<String> trackers = PrebidNativeAd.parseImpressionTrackers(nativeObj, null);
+
+        assertEquals(2, trackers.size());
+        assertEquals("https://t.example/imp", trackers.get(0));
+        assertEquals("https://t.example/mrc50", trackers.get(1));
+    }
+
+    @Test
+    public void parseImpressionTrackers_firesLegacyImptrackers() throws Exception {
+        // Native 1.1 bidders still send imptrackers; they were previously ignored entirely.
+        JSONObject nativeObj = new JSONObject("{\"imptrackers\":[\"https://t.example/legacy?p={AUCTION_PRICE}\"]}");
+
+        ArrayList<String> trackers = PrebidNativeAd.parseImpressionTrackers(nativeObj, "1.25");
+
+        assertEquals(1, trackers.size());
+        assertEquals("https://t.example/legacy?p=1.25", trackers.get(0));
+    }
+
+    @Test
+    public void parseImpressionTrackers_sameUrlInBothFieldsFiresOnce() throws Exception {
+        // Native 1.2 recommends sending both fields while buyers migrate.
+        JSONObject nativeObj = new JSONObject("{"
+                + "\"eventtrackers\":[{\"event\":1,\"method\":1,\"url\":\"https://t.example/imp\"}],"
+                + "\"imptrackers\":[\"https://t.example/imp\",\"https://t.example/other\"]}");
+
+        ArrayList<String> trackers = PrebidNativeAd.parseImpressionTrackers(nativeObj, null);
+
+        assertEquals(2, trackers.size());
+        assertEquals("https://t.example/imp", trackers.get(0));
+        assertEquals("https://t.example/other", trackers.get(1));
+    }
+
+    @Test
+    public void parseImpressionTrackers_missingEventOrMethodIsTreatedAsAnImpressionPixel() throws Exception {
+        JSONObject nativeObj = new JSONObject("{\"eventtrackers\":["
+                + "{\"url\":\"https://t.example/no-fields\"},"
+                + "{\"event\":1,\"url\":\"https://t.example/no-method\"},"
+                + "{\"method\":1,\"url\":\"https://t.example/no-event\"},"
+                + "{\"event\":1,\"method\":1}"
+                + "]}");
+
+        ArrayList<String> trackers = PrebidNativeAd.parseImpressionTrackers(nativeObj, null);
+
+        assertEquals(3, trackers.size());
+    }
+
+    @Test
+    public void parseImpressionTrackers_noneReturnsNull() throws Exception {
+        assertNull(PrebidNativeAd.parseImpressionTrackers(new JSONObject("{}"), null));
+        assertNull(PrebidNativeAd.parseImpressionTrackers(new JSONObject(
+                "{\"eventtrackers\":[{\"event\":1,\"method\":2,\"url\":\"https://t.example/trk.js\"}]}"), null));
     }
 
     @Test
     public void registerView_withoutTrackers() {
-        PrebidNativeAd nativeAd = nativeAdFromFile("PrebidNativeAdTest/WithoutTrackers.json");
+        PrebidNativeAd nativeAd = PrebidNativeAdTestHelper.nativeAdFromFile("PrebidNativeAdTest/WithoutTrackers.json");
 
         assertNull(nativeAd.getWinEvent());
         assertNull(nativeAd.getImpEvent());
-        assertNull(reflectAdmImpressionTrackers(nativeAd));
+        assertNull(PrebidNativeAdTestHelper.reflectAdmImpressionTrackers(nativeAd));
 
 
-        nativeAd.registerView(createViewMock(), mock(List.class), mock(PrebidNativeAdEventListener.class));
+        nativeAd.registerView(PrebidNativeAdTestHelper.createViewMock(), mock(List.class), mock(PrebidNativeAdEventListener.class));
 
 
-        ArrayList<ImpressionTracker> trackerObjects = reflectImpressionTrackerObjects(nativeAd);
+        ArrayList<ImpressionTracker> trackerObjects = PrebidNativeAdTestHelper.reflectImpressionTrackerObjects(nativeAd);
         assertEquals(0, trackerObjects.size());
     }
 
     @Test
     public void nativeAdParser() {
-        PrebidNativeAd nativeAd = nativeAdFromFile("PrebidNativeAdTest/Full.json");
+        PrebidNativeAd nativeAd = PrebidNativeAdTestHelper.nativeAdFromFile("PrebidNativeAdTest/Full.json");
 
         assertNotNull(nativeAd);
 
@@ -109,7 +213,7 @@ public class PrebidNativeAdTest {
 
     @Test
     public void nativeAdWithWrapperParser() {
-        PrebidNativeAd nativeAd = nativeAdFromFile("PrebidNativeAdTest/FullWithNativeWrapper.json");
+        PrebidNativeAd nativeAd = PrebidNativeAdTestHelper.nativeAdFromFile("PrebidNativeAdTest/FullWithNativeWrapper.json");
 
         assertNotNull(nativeAd);
 
@@ -151,31 +255,123 @@ public class PrebidNativeAdTest {
         }
     }
 
-    private PrebidNativeAd nativeAdFromFile(String path) {
-        String resource = ResourceUtils.convertResourceToString(path);
-        String cacheId = CacheManager.save(resource);
-        return PrebidNativeAd.create(cacheId);
+    @Test
+    public void cacheManagerSaveWithExpireInterval_InvalidatesCache() {
+        String cacheId = CacheManager.save("content", 1L);
+
+        assertTrue(CacheManager.isValid(cacheId));
+
+        Shadows.shadowOf(Looper.getMainLooper()).idleFor(1, TimeUnit.SECONDS);
+
+        assertFalse(CacheManager.isValid(cacheId));
     }
 
-    private View createViewMock() {
-        Context contextMock = mock(Context.class);
-        when(contextMock.getApplicationContext()).thenReturn(mock(Application.class));
+    @Test
+    public void cacheExpirationForNativeAdWithoutRegisteredView_NotifiesListener() {
+        String resource = ResourceUtils.convertResourceToString("PrebidNativeAdTest/Full.json");
+        String cacheId = CacheManager.save(resource, 1L);
+        PrebidNativeAd nativeAd = PrebidNativeAd.create(cacheId);
+        AtomicBoolean expired = new AtomicBoolean(false);
 
-        View mainMock = mock(View.class);
-        when(mainMock.getContext()).thenReturn(contextMock);
-        return mainMock;
+        nativeAd.registerPrebidNativeAdEventListener(new PrebidNativeAdEventListener() {
+            @Override
+            public void onAdClicked() {
+            }
+
+            @Override
+            public void onAdImpression() {
+            }
+
+            @Override
+            public void onAdExpired() {
+                expired.set(true);
+            }
+        });
+
+        Shadows.shadowOf(Looper.getMainLooper()).idleFor(1, TimeUnit.SECONDS);
+
+        assertTrue(expired.get());
     }
 
-    private ArrayList<String> reflectAdmImpressionTrackers(PrebidNativeAd ad) {
-        return Reflection.getFieldOf(ad, "imp_trackers");
+    @Test
+    public void cacheExpirationForNativeAdWithRegisteredView_DoesNotNotifyListener() {
+        String resource = ResourceUtils.convertResourceToString("PrebidNativeAdTest/Full.json");
+        String cacheId = CacheManager.save(resource, 1L);
+        PrebidNativeAd nativeAd = PrebidNativeAd.create(cacheId);
+        AtomicBoolean expired = new AtomicBoolean(false);
+        PrebidNativeAdEventListener listener = new PrebidNativeAdEventListener() {
+            @Override
+            public void onAdClicked() {
+            }
+
+            @Override
+            public void onAdImpression() {
+            }
+
+            @Override
+            public void onAdExpired() {
+                expired.set(true);
+            }
+        };
+        View view = PrebidNativeAdTestHelper.createViewMock();
+        ArrayList<View> clickableViews = new ArrayList<>();
+        clickableViews.add(view);
+
+        nativeAd.registerView(view, clickableViews, listener);
+
+        Shadows.shadowOf(Looper.getMainLooper()).idleFor(1, TimeUnit.SECONDS);
+
+        assertFalse(expired.get());
     }
 
-    private ArrayList<ImpressionTracker> reflectImpressionTrackerObjects(PrebidNativeAd ad) {
-        return Reflection.getFieldOf(ad, "impressionTrackers");
+    @Test
+    public void cacheExpirationForNativeAd_RegisterViewAfterExpiryFails() {
+        String resource = ResourceUtils.convertResourceToString("PrebidNativeAdTest/Full.json");
+        String cacheId = CacheManager.save(resource, 1L);
+        PrebidNativeAd nativeAd = PrebidNativeAd.create(cacheId);
+        AtomicBoolean expired = new AtomicBoolean(false);
+
+        nativeAd.registerPrebidNativeAdEventListener(new PrebidNativeAdTestHelper.TestNativeAdEventListener(expired::set));
+
+        Shadows.shadowOf(Looper.getMainLooper()).idleFor(1, TimeUnit.SECONDS);
+
+        View view = PrebidNativeAdTestHelper.createViewMock();
+        ArrayList<View> clickableViews = new ArrayList<>();
+        clickableViews.add(view);
+        assertTrue(expired.get());
+        assertFalse(nativeAd.registerView(view, clickableViews, mock(PrebidNativeAdEventListener.class)));
     }
 
-    private String reflectImpressionTrackerUrl(ImpressionTracker tracker) {
-        return Reflection.getFieldOf(tracker, "url");
+    @Test
+    public void cacheExpirationForNativeAd_DelegateCalledExactlyOnce() {
+        String resource = ResourceUtils.convertResourceToString("PrebidNativeAdTest/Full.json");
+        String cacheId = CacheManager.save(resource, 1L);
+        PrebidNativeAd nativeAd = PrebidNativeAd.create(cacheId);
+        AtomicInteger expireCallCount = new AtomicInteger(0);
+
+        nativeAd.registerPrebidNativeAdEventListener(new PrebidNativeAdTestHelper.TestNativeAdEventListener(expired -> expireCallCount.incrementAndGet()));
+
+        Shadows.shadowOf(Looper.getMainLooper()).idleFor(2, TimeUnit.SECONDS);
+
+        assertEquals(1, expireCallCount.get());
+    }
+
+    @Test
+    public void cacheExpirationForNativeAdWithNullListener_DoesNotCrashAndPreventsRegistration() {
+        String resource = ResourceUtils.convertResourceToString("PrebidNativeAdTest/Full.json");
+        String cacheId = CacheManager.save(resource, 1L);
+        PrebidNativeAd nativeAd = PrebidNativeAd.create(cacheId);
+
+        nativeAd.registerPrebidNativeAdEventListener(null);
+
+        Shadows.shadowOf(Looper.getMainLooper()).idleFor(1, TimeUnit.SECONDS);
+
+        assertTrue(PrebidNativeAdTestHelper.isExpired(nativeAd));
+
+        View view = PrebidNativeAdTestHelper.createViewMock();
+        ArrayList<View> clickableViews = new ArrayList<>();
+        clickableViews.add(view);
+        assertFalse(nativeAd.registerView(view, clickableViews, null));
     }
 
 }

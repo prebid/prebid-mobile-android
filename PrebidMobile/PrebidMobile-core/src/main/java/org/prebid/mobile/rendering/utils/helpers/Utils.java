@@ -18,9 +18,11 @@ package org.prebid.mobile.rendering.utils.helpers;
 
 import android.app.Activity;
 import android.content.Context;
+import android.content.ContextWrapper;
 import android.content.pm.PackageManager;
 import android.content.res.Resources;
 import android.graphics.Point;
+import android.hardware.display.DisplayManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Environment;
@@ -32,6 +34,7 @@ import android.widget.FrameLayout;
 import androidx.annotation.LayoutRes;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.annotation.RequiresApi;
 import androidx.core.content.ContextCompat;
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -63,7 +66,7 @@ import static org.prebid.mobile.PrebidMobile.AUTO_REFRESH_DELAY_MIN;
 
 public final class Utils {
     private static final String TAG = Utils.class.getSimpleName();
-    private static final String VAST_REGEX = "<VAST\\s.*version\\s*=\\s*[\"'].*[\"'](\\s.*|)?>";
+    private static final String VAST_REGEX = "<VAST\\s.*version\\s*=\\s*[\"'].*[\"'](\\s.*|)?/?>";
     public static float DENSITY;
 
     private static final String[] recognizedMraidActionPrefixes = new String[]{"tel:", "voicemail:", "sms:", "mailto:", "geo:", "google.streetview:", "market:"};
@@ -390,38 +393,171 @@ public final class Utils {
         }
     }
 
-    public static int getScreenWidth(WindowManager windowManager) {
-        if (windowManager != null) {
-            if (Build.VERSION.SDK_INT >= 17) {
-                Point size = new Point();
-                windowManager.getDefaultDisplay().getRealSize(size);
-                return size.x;
-            }
-            else {
-                DisplayMetrics metrics = new DisplayMetrics();
-                windowManager.getDefaultDisplay().getMetrics(metrics);
-                return metrics.widthPixels;
-            }
+    private static final Object WINDOW_MANAGER_LOCK = new Object();
+    @Nullable
+    private static Context applicationWindowManagerSource;
+    @Nullable
+    private static WindowManager applicationWindowManager;
+
+    /**
+     * Returns a {@link WindowManager} that can be requested for {@code context} without StrictMode's
+     * incorrect-context-use violation.
+     * <p>
+     * A visual context, such as an Activity, provides its own window manager. From API 30, a
+     * non-visual context, such as the application context, gets the window manager of a window
+     * context on the primary display. That window context is created once per application and
+     * then shared, because creating one is a call to the window manager service and API 30 limits
+     * how many unused window contexts an app can hold. Below API 30 the context provides the
+     * window manager, as before.
+     *
+     * @return the window manager, or null if there is no primary display or the window context
+     * can't be created. The size helpers in this class return 0 for null.
+     */
+    @Nullable
+    public static WindowManager getWindowManager(@Nullable Context context) {
+        if (context == null) {
+            return null;
         }
 
-        return 0;
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || isVisualContext(context)) {
+            return (WindowManager) context.getSystemService(Context.WINDOW_SERVICE);
+        }
+
+        Context applicationContext = context.getApplicationContext();
+        if (applicationContext == null) {
+            return createWindowContextWindowManager(context);
+        }
+
+        synchronized (WINDOW_MANAGER_LOCK) {
+            if (applicationWindowManager == null || applicationWindowManagerSource != applicationContext) {
+                applicationWindowManager = createWindowContextWindowManager(applicationContext);
+                applicationWindowManagerSource = applicationContext;
+            }
+            return applicationWindowManager;
+        }
     }
 
-    public static int getScreenHeight(WindowManager windowManager) {
-        if (windowManager != null) {
-            if (Build.VERSION.SDK_INT >= 17) {
-                Point size = new Point();
-                windowManager.getDefaultDisplay().getRealSize(size);
-                return size.y;
+    /**
+     * An Activity, possibly wrapped, hands out its own window manager on every API level. From
+     * API 31 the context can also tell whether it is a UI context, which covers window contexts.
+     */
+    private static boolean isVisualContext(Context context) {
+        Context current = context;
+        while (current instanceof ContextWrapper) {
+            if (current instanceof Activity) {
+                return true;
             }
-            else {
-                DisplayMetrics metrics = new DisplayMetrics();
-                windowManager.getDefaultDisplay().getMetrics(metrics);
-                return metrics.heightPixels;
-            }
+            current = ((ContextWrapper) current).getBaseContext();
+        }
+        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && context.isUiContext();
+    }
+
+    @Nullable
+    @RequiresApi(Build.VERSION_CODES.R)
+    private static WindowManager createWindowContextWindowManager(Context context) {
+        DisplayManager displayManager = (DisplayManager) context.getSystemService(Context.DISPLAY_SERVICE);
+        Display display = displayManager != null ? displayManager.getDisplay(Display.DEFAULT_DISPLAY) : null;
+        if (display == null) {
+            LogUtil.warning(TAG, "Unable to get the window manager: no primary display");
+            return null;
         }
 
-        return 0;
+        try {
+            Context windowContext = context.createDisplayContext(display)
+                                           .createWindowContext(WindowManager.LayoutParams.TYPE_APPLICATION, null);
+            return (WindowManager) windowContext.getSystemService(Context.WINDOW_SERVICE);
+        } catch (Exception e) {
+            LogUtil.warning(TAG, "Unable to create window context: " + e.getClass().getName());
+            return null;
+        }
+    }
+
+    /**
+     * Full physical screen width in pixels, independent of how much of it this app
+     * currently occupies. Backs OpenRTB device.w, which the spec defines as the
+     * physical screen size, and MRAID getScreenSize().
+     */
+    public static int getScreenWidth(WindowManager windowManager) {
+        if (windowManager == null) {
+            return 0;
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            return windowManager.getMaximumWindowMetrics().getBounds().width();
+        }
+        return legacyDisplaySize(windowManager).x;
+    }
+
+    /**
+     * Full physical screen height in pixels. See {@link #getScreenWidth(WindowManager)}.
+     */
+    public static int getScreenHeight(WindowManager windowManager) {
+        if (windowManager == null) {
+            return 0;
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            return windowManager.getMaximumWindowMetrics().getBounds().height();
+        }
+        return legacyDisplaySize(windowManager).y;
+    }
+
+    /**
+     * Width in pixels of the window this app is actually drawing into, which in
+     * split-screen or freeform multi-window is a fraction of the screen. Used for
+     * sizing ad containers, where the space available to the creative matters rather
+     * than the size of the device.
+     * <p>
+     * Below API 30 there is no window-metrics API, so this falls back to the display
+     * size — the same value these call sites received before the split, and therefore
+     * not a behaviour change on those versions.
+     */
+    public static int getWindowWidth(WindowManager windowManager) {
+        if (windowManager == null) {
+            return 0;
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            return windowManager.getCurrentWindowMetrics().getBounds().width();
+        }
+        return legacyDisplaySize(windowManager).x;
+    }
+
+    /**
+     * Height in pixels of the current app window. See {@link #getWindowWidth(WindowManager)}.
+     */
+    public static int getWindowHeight(WindowManager windowManager) {
+        if (windowManager == null) {
+            return 0;
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            return windowManager.getCurrentWindowMetrics().getBounds().height();
+        }
+        return legacyDisplaySize(windowManager).y;
+    }
+
+    /**
+     * WindowManager.getDefaultDisplay() and Display.getRealSize() are both deprecated
+     * from API 30. minSdk is still far below that, so this path stays for older devices.
+     * getRealSize() reports the whole physical display including system decorations,
+     * matching getMaximumWindowMetrics() rather than getCurrentWindowMetrics().
+     */
+    @SuppressWarnings("deprecation")
+    private static Point legacyDisplaySize(@NonNull WindowManager windowManager) {
+        Point size = new Point();
+        Display display = windowManager.getDefaultDisplay();
+
+        if (Build.VERSION.SDK_INT >= 17) {
+            display.getRealSize(size);
+        }
+        else {
+            DisplayMetrics metrics = new DisplayMetrics();
+            display.getMetrics(metrics);
+            size.set(metrics.widthPixels, metrics.heightPixels);
+        }
+
+        return size;
     }
 
     public static Map<String, String> getQueryMap(String query) {
@@ -477,9 +613,9 @@ public final class Utils {
 
         FrameLayout.LayoutParams params;
         params = calculateButtonSize(view, buttonArea);
-        params.gravity = Gravity.END | Gravity.TOP;
+        params.gravity = Gravity.RIGHT | Gravity.TOP;
         if (buttonPosition == Position.TOP_LEFT) {
-            params.gravity = Gravity.START | Gravity.TOP;
+            params.gravity = Gravity.LEFT | Gravity.TOP;
         }
 
         view.setLayoutParams(params);
@@ -524,8 +660,7 @@ public final class Utils {
             ViewGroup.LayoutParams.WRAP_CONTENT,
             ViewGroup.LayoutParams.WRAP_CONTENT
         );
-        params.gravity = Gravity.END | Gravity.BOTTOM;
-        params.bottomMargin += 150;
+        params.gravity = Gravity.RIGHT | Gravity.TOP;
         view.setLayoutParams(params);
         InsetsUtils.addCutoutAndNavigationInsets(view);
         return view;

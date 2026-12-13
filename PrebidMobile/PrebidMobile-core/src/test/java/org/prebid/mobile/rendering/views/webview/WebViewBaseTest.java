@@ -32,6 +32,7 @@ import org.prebid.mobile.test.utils.ResourceUtils;
 import org.prebid.mobile.test.utils.WhiteBox;
 import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
+import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
 import org.robolectric.annotation.LooperMode;
 
@@ -78,6 +79,20 @@ public class WebViewBaseTest {
         webViewBase.initContainsIFrame(ResourceUtils.convertResourceToString("ad_no_iframe"));
 
         assertFalse(webViewBase.containsIFrame());
+    }
+
+    @Test
+    @Config(sdk = {31, 34})
+    public void initializeWebSettings_applicationContextDoesNotAccessWindowService() {
+        Context applicationContext = spy(RuntimeEnvironment.getApplication());
+        doReturn(applicationContext).when(applicationContext).getApplicationContext();
+        WebViewBase webView = new WebViewBase(applicationContext, adHTML, 100, 200, mockPreloadListener, mockMraidListener);
+        // The View constructor itself may ask the context for a WindowManager.
+        clearInvocations(applicationContext);
+
+        webView.initializeWebSettings();
+
+        verify(applicationContext, never()).getSystemService(Context.WINDOW_SERVICE);
     }
 
     @Test
@@ -178,6 +193,34 @@ public class WebViewBaseTest {
         webViewBase.loadAd();
         assertTrue(webViewBase.dispatchTouchEvent(motionEvent));
         assertTrue(webViewBase.isClicked());
+    }
+
+    @Test
+    public void touch_tap_marksTheAdClicked() {
+        webViewBase.loadAd();
+
+        dispatchTouch(MotionEvent.ACTION_DOWN);
+        assertTrue(webViewBase.isClicked());
+
+        dispatchTouch(MotionEvent.ACTION_UP);
+        assertTrue(webViewBase.isClicked());
+    }
+
+    @Test
+    public void touch_gestureTakenOverByParent_isNotAClick() {
+        webViewBase.loadAd();
+
+        dispatchTouch(MotionEvent.ACTION_DOWN);
+        dispatchTouch(MotionEvent.ACTION_CANCEL);
+
+        assertFalse(webViewBase.isClicked());
+    }
+
+    private void dispatchTouch(int action) {
+        long now = SystemClock.uptimeMillis();
+        MotionEvent event = MotionEvent.obtain(now, now, action, 0f, 0f, 0);
+        webViewBase.dispatchTouchEvent(event);
+        event.recycle();
     }
 
     @Test

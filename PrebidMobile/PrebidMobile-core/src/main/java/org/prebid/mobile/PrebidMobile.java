@@ -26,7 +26,7 @@ import androidx.annotation.Nullable;
 
 import org.prebid.mobile.LogUtil.PrebidLogger;
 import org.prebid.mobile.api.data.InitializationStatus;
-import org.prebid.mobile.api.rendering.pluginrenderer.PrebidMobilePluginRegister;
+import org.prebid.mobile.api.plugin.PluginCapability;
 import org.prebid.mobile.api.rendering.pluginrenderer.PrebidMobilePluginRenderer;
 import org.prebid.mobile.configuration.PBSConfig;
 import org.prebid.mobile.core.BuildConfig;
@@ -40,6 +40,7 @@ import java.lang.ref.WeakReference;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * Main class for managing Prebid SDK. It allows to initialize, set log level
@@ -87,7 +88,7 @@ public class PrebidMobile {
     /**
      * Tested Google SDK version.
      */
-    public static final String TESTED_GOOGLE_SDK_VERSION = "25.4.0";
+    public static final String TESTED_GOOGLE_SDK_VERSION = "25.5.0";
 
     /**
      * Tested Google Next-Gen SDK version.
@@ -100,6 +101,8 @@ public class PrebidMobile {
 
     private static boolean pbsDebug = false;
     private static boolean shareGeoLocation = false;
+    // ALPHA2 preserves existing behavior; planned to default to ALPHA3 in 4.0.
+    private static GeoCountryFormat geoCountryFormat = GeoCountryFormat.ALPHA2;
     private static boolean assignNativeAssetID = false;
 
     /**
@@ -108,6 +111,17 @@ public class PrebidMobile {
      * the impression event respectively to the legacy analytic setup.
      */
     private static boolean useCacheForReportingWithRenderingApi = false;
+
+    /**
+     * Indicates whether the SDK filters out bids that don't have a successful server-side Prebid Cache
+     * entry (bid.ext.prebid.cache) before passing their targeting to the ad server.
+     * Applies to the Original API only: the Rendering API renders the creative from the bid markup
+     * and never fetches it from Prebid Cache.
+     * <p>
+     * This setting only filters the response. It never requests caching: the Original API already
+     * asks Prebid Server to cache bids.
+     */
+    private static boolean filterOutUncachedBids = false;
 
     private static int timeoutMillis = 2_000;
     private static boolean isTimeoutModified = false;
@@ -137,6 +151,8 @@ public class PrebidMobile {
     @NonNull
     private static WeakReference<PrebidEventDelegate> eventDelegateReference = new WeakReference<>(null);
     private static boolean disableStatusCheck = false;
+    @NonNull
+    private static EidsPlacement eidsPlacement = EidsPlacement.COMPATIBLE;
 
     private PrebidMobile() {
     }
@@ -156,6 +172,27 @@ public class PrebidMobile {
      */
     public static void setUseCacheForReportingWithRenderingApi(boolean useCacheForReportingWithRenderingApi) {
         PrebidMobile.useCacheForReportingWithRenderingApi = useCacheForReportingWithRenderingApi;
+    }
+
+    /**
+     * {@link #filterOutUncachedBids}
+     */
+    public static boolean isFilterOutUncachedBids() {
+        return filterOutUncachedBids;
+    }
+
+    /**
+     * Enables filtering of bids without a successful server-side Prebid Cache entry. Original API only.
+     * <p>
+     * Filtered bids never reach the ad server targeting. If the bid Prebid Server designated as the
+     * winner is filtered, the highest-priced cached bid is promoted and
+     * {@link org.prebid.mobile.api.data.BidInfo#isTopBidFiltered()} is {@code true}. If every bid is
+     * filtered, the fetch demand result is {@link ResultCode#NO_CACHED_BIDS}.
+     * <p>
+     * Default is {@code false}.
+     */
+    public static void setFilterOutUncachedBids(boolean filterOutUncachedBids) {
+        PrebidMobile.filterOutUncachedBids = filterOutUncachedBids;
     }
 
     /**
@@ -210,6 +247,27 @@ public class PrebidMobile {
      */
     public static boolean isShareGeoLocation() {
         return shareGeoLocation;
+    }
+
+    /**
+     * Format for the auto-detected {@code device.geo.country} sent in the bid
+     * request. The OS telephony/geocoder sources return ISO-3166-1 alpha-2
+     * ("US") while the OpenRTB spec requires alpha-3 ("USA").
+     *
+     * Defaults to {@link GeoCountryFormat#ALPHA2} to preserve existing behavior;
+     * set {@link GeoCountryFormat#ALPHA3} to send the spec-compliant format. The
+     * default is planned to change to {@code ALPHA3} in Prebid SDK 4.0.
+     */
+    public static void setGeoCountryFormat(@Nullable GeoCountryFormat format) {
+        PrebidMobile.geoCountryFormat = (format != null) ? format : GeoCountryFormat.ALPHA2;
+    }
+
+    /**
+     * {@link #setGeoCountryFormat(GeoCountryFormat)}
+     */
+    @NonNull
+    public static GeoCountryFormat getGeoCountryFormat() {
+        return geoCountryFormat;
     }
 
     /**
@@ -513,25 +571,80 @@ public class PrebidMobile {
     }
 
     /**
+     * Registers the plugin for the capability:
+     * <pre>{@code
+     * PrebidMobile.registerPlugin(vendorRenderer, PluginCapability.RENDERER);
+     * }</pre>
+     * The plugin must be of the capability's plugin type, e.g. {@link PrebidMobilePluginRenderer} for
+     * {@link PluginCapability#RENDERER}; the compiler checks it. A plugin whose identity equals a
+     * registered one is ignored, and the SDK logs a warning. To register one object for several
+     * capabilities, call this once for each.
+     * <p>
+     * Register plugins during SDK setup. Registering or unregistering the same plugin from several
+     * threads at once, or from inside the plugin's own callbacks, is not supported.
+     */
+    public static <P> void registerPlugin(@NonNull P plugin, @NonNull PluginCapability<P> capability) {
+        capability.getRegistry().add(plugin);
+    }
+
+    /**
+     * Unregisters the plugin of the capability whose identity equals this plugin's.
+     * No-op if no such plugin is registered.
+     * <p>
+     * Unregistering is best-effort: the SDK stops using the plugin for new work, but work that has
+     * already started with it, or was already queued for it, can still reach it. Registering or
+     * unregistering the same plugin from several threads at once, or from inside the plugin's own
+     * callbacks, is not supported.
+     */
+    public static <P> void unregisterPlugin(@NonNull P plugin, @NonNull PluginCapability<P> capability) {
+        capability.getRegistry().remove(plugin);
+    }
+
+    /**
+     * Returns whether a plugin whose identity equals this plugin's is active for the capability.
+     * <p>
+     * A plugin is active once its registration completes. While its
+     * {@link #registerPlugin(Object, PluginCapability)} call is still running, e.g. while the plugin
+     * is inside its own {@code onRegister} callback, this returns {@code false} for it.
+     */
+    public static <P> boolean containsPlugin(@NonNull P plugin, @NonNull PluginCapability<P> capability) {
+        return capability.getRegistry().contains(plugin);
+    }
+
+    /**
      * Registers plugin renderer for displaying ad in custom wrapper.
      * Prebid SDK will choose this renderer only if the winning bid contains this renderer.
+     * A renderer whose name is already registered is ignored; to replace it, unregister it first.
+     *
+     * @deprecated This method is deprecated and will be removed in 4.0. Use
+     * {@link #registerPlugin(Object, PluginCapability)} with {@link PluginCapability#RENDERER} instead.
      */
+    @Deprecated
     public static void registerPluginRenderer(PrebidMobilePluginRenderer prebidMobilePluginRenderer) {
-        PrebidMobilePluginRegister.getInstance().registerPlugin(prebidMobilePluginRenderer);
+        registerPlugin(prebidMobilePluginRenderer, PluginCapability.RENDERER);
     }
 
     /**
-     * Remove plugin renderer. {@link #registerPluginRenderer(PrebidMobilePluginRenderer)}
+     * Unregisters the plugin renderer with the same name as this renderer.
+     * {@link #registerPluginRenderer(PrebidMobilePluginRenderer)}
+     *
+     * @deprecated This method is deprecated and will be removed in 4.0. Use
+     * {@link #unregisterPlugin(Object, PluginCapability)} with {@link PluginCapability#RENDERER} instead.
      */
+    @Deprecated
     public static void unregisterPluginRenderer(PrebidMobilePluginRenderer prebidMobilePluginRenderer) {
-        PrebidMobilePluginRegister.getInstance().unregisterPlugin(prebidMobilePluginRenderer);
+        unregisterPlugin(prebidMobilePluginRenderer, PluginCapability.RENDERER);
     }
 
     /**
-     * Return whether SDK already registered this renderer.
+     * Returns whether a renderer with the same name as this renderer is registered.
+     *
+     * @deprecated This method is deprecated and will be removed in 4.0. Use
+     * {@link #containsPlugin(Object, PluginCapability)} with {@link PluginCapability#RENDERER} instead.
      */
+    @Deprecated
     public static Boolean containsPluginRenderer(PrebidMobilePluginRenderer prebidMobilePluginRenderer) {
-        return PrebidMobilePluginRegister.getInstance().containsPlugin(prebidMobilePluginRenderer);
+        return containsPlugin(prebidMobilePluginRenderer, PluginCapability.RENDERER);
     }
 
     /**
@@ -568,6 +681,26 @@ public class PrebidMobile {
      */
     public static boolean shouldDisableStatusCheck() {
         return disableStatusCheck;
+    }
+
+    /**
+     * Controls where Extended Identifiers (EIDs) are placed in the bid request.
+     * Default is {@link EidsPlacement#COMPATIBLE} (both {@code user.eids} and {@code user.ext.eids}).
+     * <p>
+     * Allows publishers to choose EID placement during migration from OpenRTB 2.5 to 2.6.
+     *
+     * @see EidsPlacement
+     */
+    public static void setEidsPlacement(@NonNull EidsPlacement placement) {
+        PrebidMobile.eidsPlacement = Objects.requireNonNull(placement);
+    }
+
+    /**
+     * @see #setEidsPlacement(EidsPlacement)
+     */
+    @NonNull
+    public static EidsPlacement getEidsPlacement() {
+        return eidsPlacement;
     }
 
     /**

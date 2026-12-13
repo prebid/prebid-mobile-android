@@ -18,6 +18,9 @@ package org.prebid.mobile.api.rendering;
 
 import android.content.Context;
 import android.content.res.TypedArray;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
 import android.util.AttributeSet;
 import android.util.Pair;
 import android.view.View;
@@ -28,7 +31,9 @@ import androidx.annotation.VisibleForTesting;
 import org.prebid.mobile.AdSize;
 import org.prebid.mobile.LogUtil;
 import org.prebid.mobile.PrebidMobile;
+import org.prebid.mobile.VideoParameters;
 import org.prebid.mobile.api.data.AdFormat;
+import org.prebid.mobile.api.data.AdUnitFormat;
 import org.prebid.mobile.api.data.VideoPlacementType;
 import org.prebid.mobile.api.exceptions.AdException;
 import org.prebid.mobile.api.rendering.listeners.BannerVideoListener;
@@ -55,6 +60,7 @@ import org.prebid.mobile.rendering.utils.helpers.RenderingExceptionParser;
 import org.prebid.mobile.rendering.utils.helpers.VisibilityChecker;
 import org.prebid.mobile.rendering.views.webview.mraid.Views;
 
+import java.util.EnumSet;
 import java.util.Set;
 
 import static android.view.ViewGroup.LayoutParams.MATCH_PARENT;
@@ -66,6 +72,11 @@ public class BannerView extends FrameLayout {
 
     private final static String TAG = BannerView.class.getSimpleName();
 
+    /**
+     * Reported by {@link #getCreativeSize()} when a creative is displayed but its size is unknown.
+     */
+    private static final AdSize UNKNOWN_CREATIVE_SIZE = new AdSize(0, 0);
+
     private final AdUnitConfiguration adUnitConfig = new AdUnitConfiguration();
     private BannerEventHandler eventHandler;
 
@@ -75,6 +86,18 @@ public class BannerView extends FrameLayout {
     private BidLoader bidLoader;
     private BidResponse bidResponse;
     private AdException prebidException;
+    private final Handler expirationHandler = new Handler(Looper.getMainLooper());
+    private Runnable expirationRunnable;
+    private long bidExpirationUptimeMillis;
+    private boolean isBidAdLoaded;
+    private boolean expired;
+    private boolean isRefreshStopped;
+    // Size of the creative currently displayed, null when nothing is displayed. See getCreativeSize().
+    @Nullable
+    private AdSize creativeSize;
+    // Size of the Prebid creative that is still loading, applied once it loads.
+    @Nullable
+    private AdSize pendingCreativeSize;
 
     private final ScreenStateReceiver screenStateReceiver = new ScreenStateReceiver();
 
@@ -90,17 +113,34 @@ public class BannerView extends FrameLayout {
 
     private String nativeStylesCreative = null;
 
+    /**
+     * True once the publisher configured the formats through {@link #setAdUnitFormats(EnumSet)}.
+     * Such an explicit choice takes precedence over the format implied by
+     * {@link #setVideoPlacementType(VideoPlacementType)}.
+     */
+    private boolean adUnitFormatsConfigured;
+
     //region ==================== Listener implementation
     private final DisplayViewListener displayViewListener = new DisplayViewListener() {
         @Override
         public void onAdLoaded() {
+            // Publish the new creative's size before the host is told it loaded.
+            if (pendingCreativeSize != null) {
+                creativeSize = pendingCreativeSize;
+                pendingCreativeSize = null;
+            }
+            isBidAdLoaded = true;
             if (bannerViewListener != null) {
                 bannerViewListener.onAdLoaded(BannerView.this);
             }
+            // The bid may have expired while the creative was loading.
+            expireAdIfNeeded();
         }
 
         @Override
         public void onAdDisplayed() {
+            // Once the impression is tracked, the bid can no longer expire.
+            cancelExpiration();
             if (bannerViewListener != null) {
                 bannerViewListener.onAdDisplayed(BannerView.this);
                 eventHandler.trackImpression();
@@ -109,6 +149,8 @@ public class BannerView extends FrameLayout {
 
         @Override
         public void onAdFailed(AdException exception) {
+            // The Prebid creative failed to render, so nothing is displayed.
+            clearCreativeSize();
             if (bannerViewListener != null) {
                 bannerViewListener.onAdFailed(BannerView.this, exception);
             }
@@ -172,6 +214,8 @@ public class BannerView extends FrameLayout {
         public void onFetchCompleted(BidResponse response) {
             bidResponse = response;
             prebidException = null;
+            // bid.exp counts from the auction, so the countdown starts as soon as the bid arrives.
+            scheduleExpirationIfNeeded();
 
             isPrimaryAdServerRequestInProgress = true;
             eventHandler.requestAdWithBid(getWinnerBid());
@@ -201,8 +245,12 @@ public class BannerView extends FrameLayout {
         }
 
         @Override
-        public void onAdServerWin(View view) {
+        public void onAdServerWin(View view, @Nullable AdSize adSize) {
             markPrimaryAdRequestFinished();
+
+            // Report the ad server's creative, never the Prebid bid that lost to it.
+            pendingCreativeSize = null;
+            creativeSize = view != null ? toCreativeSize(adSize) : null;
 
             notifyAdLoadedListener();
             displayAdServerView(view);
@@ -309,6 +357,8 @@ public class BannerView extends FrameLayout {
             return;
         }
 
+        // A successful load re-arms the BidLoader refresh timer.
+        isRefreshStopped = false;
         bidLoader.load();
     }
 
@@ -316,6 +366,7 @@ public class BannerView extends FrameLayout {
      * Cancels BidLoader refresh timer.
      */
     public void stopRefresh() {
+        isRefreshStopped = true;
         if (bidLoader != null) {
             bidLoader.cancelRefresh();
         }
@@ -334,6 +385,8 @@ public class BannerView extends FrameLayout {
         if (displayView != null) {
             displayView.destroy();
         }
+        cancelExpiration();
+        clearCreativeSize();
         bidRequesterListener = null;
 
         PrebidMobilePluginRegister.getInstance().unregisterEventListener(adUnitConfig.getFingerprint());
@@ -378,8 +431,14 @@ public class BannerView extends FrameLayout {
         PrebidMobilePluginRegister.getInstance().registerEventListener(pluginEventListener, adUnitConfig.getFingerprint());
     }
 
+    /**
+     * Sets the video placement type and, unless the formats were explicitly configured through
+     * {@link #setAdUnitFormats(EnumSet)}, switches the ad unit to a video only request.
+     */
     public void setVideoPlacementType(VideoPlacementType videoPlacement) {
-        adUnitConfig.setAdFormat(AdFormat.VAST);
+        if (!adUnitFormatsConfigured) {
+            adUnitConfig.setAdFormat(AdFormat.VAST);
+        }
 
         final PlacementType placementType = VideoPlacementType.mapToPlacementType(videoPlacement);
         adUnitConfig.setPlacementType(placementType);
@@ -388,6 +447,56 @@ public class BannerView extends FrameLayout {
     @Nullable
     public VideoPlacementType getVideoPlacementType() {
         return VideoPlacementType.mapToVideoPlacementType(adUnitConfig.getPlacementTypeValue());
+    }
+
+    /**
+     * Sets the ad unit formats requested on a single impression.
+     * <p>
+     * Defaults to {@link AdUnitFormat#BANNER}. Pass {@link AdUnitFormat#VIDEO} for an outstream
+     * video banner, or both values to let display and video demand compete on the same impression.
+     * <p>
+     * A null or empty set is ignored and the current value is kept.
+     * <p>
+     * Auto refresh is deferred while a video creative is playing and resumes once playback
+     * finishes, so a video is never torn down mid playback.
+     */
+    public void setAdUnitFormats(@Nullable EnumSet<AdUnitFormat> adUnitFormats) {
+        if (adUnitFormats == null || adUnitFormats.isEmpty()) {
+            LogUtil.warning(TAG, "Ad unit formats must contain at least one item. The current value is kept.");
+            return;
+        }
+
+        adUnitConfig.setAdUnitFormats(adUnitFormats, false);
+        adUnitFormatsConfigured = true;
+    }
+
+    @NonNull
+    public EnumSet<AdUnitFormat> getAdUnitFormats() {
+        return adUnitConfig.getAdUnitFormats();
+    }
+
+    /**
+     * Sets the {@link VideoParameters} for the video imp of this {@link BannerView}. Applies
+     * whenever the ad unit requests video: a video-only {@code BannerView}
+     * ({@code setAdUnitFormats(EnumSet.of(VIDEO))} or {@link #setVideoPlacementType}) or a
+     * multiformat one (see {@link #setAdUnitFormats(EnumSet)}).
+     * <p>
+     * The fields you set override the SDK video defaults; the fields you leave unset keep them.
+     *
+     * @param videoParameters the video parameters to apply to the request, or null to use only
+     *                        the SDK defaults
+     */
+    public void setVideoParameters(@Nullable VideoParameters videoParameters) {
+        adUnitConfig.setVideoParameters(videoParameters);
+    }
+
+    /**
+     * @return the {@link VideoParameters} set with {@link #setVideoParameters(VideoParameters)},
+     * or null if none were set
+     */
+    @Nullable
+    public VideoParameters getVideoParameters() {
+        return adUnitConfig.getVideoParameters();
     }
 
     /**
@@ -414,6 +523,28 @@ public class BannerView extends FrameLayout {
     @Nullable
     public String getPbAdSlot() {
         return adUnitConfig.getPbAdSlot();
+    }
+
+    /**
+     * Sets whether an outstream video creative starts muted. Defaults to false.
+     * <p>
+     * Read when each video creative is loaded, so the value also applies to auto refreshed ads.
+     * The user can still unmute the creative on screen; that does not change this setting.
+     * A server side {@code ismuted} in the bid response ({@code ext.prebid.passthrough[].adconfiguration})
+     * overrides this value, as it does for interstitials. Has no effect on HTML banners.
+     */
+    public void setIsMuted(boolean isMuted) {
+        adUnitConfig.setIsMuted(isMuted);
+    }
+
+    /**
+     * Sets whether an outstream video creative shows a mute/unmute button. Defaults to true.
+     * <p>
+     * Read when each video creative is loaded, so the value also applies to auto refreshed ads.
+     * Has no effect on HTML banners.
+     */
+    public void setIsSoundButtonVisible(boolean isSoundButtonVisible) {
+        adUnitConfig.setIsSoundButtonVisible(isSoundButtonVisible);
     }
 
     //endregion ==================== getters and setters
@@ -464,6 +595,12 @@ public class BannerView extends FrameLayout {
                 return true;
             }
 
+            // A video creative must not be torn down mid playback. The tick is skipped and the
+            // timer rescheduled, so refreshing resumes once playback finishes.
+            if (isVideoPlaying()) {
+                return false;
+            }
+
             final boolean isWindowVisibleToUser = screenStateReceiver.isScreenOn();
             return visibilityChecker.isVisibleForRefresh(this) && isWindowVisibleToUser;
         });
@@ -485,8 +622,15 @@ public class BannerView extends FrameLayout {
 
         removeAllViews();
 
+        // The previous creative is gone. The new one's size is published when it loads.
+        final Bid winnerBid = getWinnerBid();
+        creativeSize = null;
+        pendingCreativeSize = winnerBid != null
+                ? toCreativeSize(new AdSize(winnerBid.getWidth(), winnerBid.getHeight()))
+                : UNKNOWN_CREATIVE_SIZE;
+
         displayView = new DisplayView(getContext(), displayViewListener, displayVideoListener, adUnitConfig, bidResponse);
-        if (bidResponse.getPreferredPluginRendererName() == PrebidMobilePluginRegister.PREBID_MOBILE_RENDERER_NAME) {
+        if (PrebidMobilePluginRegister.PREBID_MOBILE_RENDERER_NAME.equals(bidResponse.getPreferredPluginRendererName())) {
             final Pair<Integer, Integer> sizePair = bidResponse.getWinningBidWidthHeightPairDips(getContext());
             addView(displayView, sizePair.first, sizePair.second);
         } else {
@@ -495,6 +639,14 @@ public class BannerView extends FrameLayout {
     }
 
     private void displayAdServerView(View view) {
+        // The ad server's own creative is not the Prebid bid, so it never expires.
+        resetExpiration();
+        // Destroy the previous Prebid creative so a detached creative cannot keep sending
+        // callbacks, such as a late failure, after it left the screen.
+        if (displayView != null) {
+            displayView.destroy();
+            displayView = null;
+        }
         removeAllViews();
 
         if (view == null) {
@@ -511,6 +663,14 @@ public class BannerView extends FrameLayout {
         if (bannerViewListener != null) {
             bannerViewListener.onAdDisplayed(BannerView.this);
         }
+    }
+
+    /**
+     * True while a Prebid video creative deployed by this view is playing.
+     */
+    @VisibleForTesting
+    boolean isVideoPlaying() {
+        return displayView != null && displayView.isVideoPlaying();
     }
 
     private void markPrimaryAdRequestFinished() {
@@ -531,8 +691,120 @@ public class BannerView extends FrameLayout {
         }
     }
 
+    private void scheduleExpirationIfNeeded() {
+        // The new bid replaces the previous ad, so a bid without exp must not inherit its timer.
+        resetExpiration();
+
+        Integer expirationTimeSeconds = bidResponse != null ? bidResponse.getExpirationTimeSeconds() : null;
+        // BidResponse normalizes absent, zero, and negative exp values to null.
+        if (expirationTimeSeconds == null) {
+            return;
+        }
+
+        bidExpirationUptimeMillis = SystemClock.uptimeMillis() + expirationTimeSeconds * 1000L;
+        expirationRunnable = this::expireAdIfNeeded;
+        expirationHandler.postAtTime(expirationRunnable, bidExpirationUptimeMillis);
+    }
+
+    private void cancelExpiration() {
+        if (expirationRunnable != null) {
+            expirationHandler.removeCallbacks(expirationRunnable);
+            expirationRunnable = null;
+        }
+        bidExpirationUptimeMillis = 0;
+    }
+
+    private void resetExpiration() {
+        cancelExpiration();
+        isBidAdLoaded = false;
+        expired = false;
+    }
+
+    private boolean hasBidExpired() {
+        return bidExpirationUptimeMillis > 0 && SystemClock.uptimeMillis() >= bidExpirationUptimeMillis;
+    }
+
+    private void expireAdIfNeeded() {
+        // Only the current bid's loaded Prebid ad can expire. While its creative loads,
+        // onAdLoaded() re-checks, so onAdExpired never precedes onAdLoaded.
+        if (expired || !isBidAdLoaded || !hasBidExpired()) {
+            return;
+        }
+
+        expired = true;
+        // A non-refreshable banner keeps showing the expired creative; the app is only notified.
+        boolean isRefreshable = adUnitConfig.getAutoRefreshDelay() > 0 && !isRefreshStopped;
+        if (isRefreshable) {
+            if (displayView != null) {
+                displayView.destroy();
+                displayView = null;
+            }
+            removeAllViews();
+            clearCreativeSize();
+        }
+
+        if (bannerViewListener != null) {
+            bannerViewListener.onAdExpired(BannerView.this);
+        }
+
+        if (isRefreshable) {
+            loadAd();
+        }
+    }
+
     public BidResponse getBidResponse() {
         return bidResponse;
+    }
+
+    @Nullable
+    final Bid getWinnerBid() {
+        return bidResponse != null ? bidResponse.getWinningBid() : null;
+    }
+
+    /**
+     * Size, in dp, of the creative currently displayed by this view, or null when nothing is
+     * displayed. Read it in {@link BannerViewListener#onAdLoaded(BannerView)} to learn which of
+     * several requested sizes won, e.g. 300x250 or 320x50.
+     * <p>
+     * The value always describes the creative on screen. It is published right before
+     * {@code onAdLoaded} is called, so a refresh that is still waiting for bids or for the ad server
+     * keeps reporting the previous creative. Once a new Prebid creative starts loading, the previous
+     * one is removed and the value is null until the new one loads.
+     * <ul>
+     *     <li>Prebid win: the winning bid's {@code w} x {@code h}. This is the size the bid declares,
+     *     not a measured one: the rendered creative is typically laid out to fill this view, not at
+     *     the bid size, and MRAID {@code resize()} or {@code expand()} can change it after it
+     *     loads.</li>
+     *     <li>Ad server win: the size the ad server's event handler reports for its creative, e.g.
+     *     the size GAM served.</li>
+     *     <li>0 x 0 when a creative is displayed but its size is unknown: a bid without {@code w} or
+     *     {@code h}, an ad server size with a non positive dimension such as GAM's fluid size, or an
+     *     event handler that does not report a size. Do not size the slot from it in that case.</li>
+     *     <li>null when nothing is displayed: before the first ad, while a new Prebid creative is
+     *     loading, after a creative fails to render, after an expired ad is removed, and after
+     *     {@link #destroy()}.</li>
+     * </ul>
+     */
+    @Nullable
+    public AdSize getCreativeSize() {
+        return creativeSize;
+    }
+
+    /**
+     * Maps a reported size to the one exposed by {@link #getCreativeSize()}: a missing size or one
+     * with a non positive dimension becomes {@link #UNKNOWN_CREATIVE_SIZE}.
+     */
+    @NonNull
+    private static AdSize toCreativeSize(@Nullable AdSize adSize) {
+        if (adSize == null || adSize.getWidth() <= 0 || adSize.getHeight() <= 0) {
+            return UNKNOWN_CREATIVE_SIZE;
+        }
+        return adSize;
+    }
+
+    private void clearCreativeSize() {
+        creativeSize = null;
+        pendingCreativeSize = null;
     }
 
     @Nullable
@@ -570,13 +842,13 @@ public class BannerView extends FrameLayout {
     }
 
     @VisibleForTesting
-    final Bid getWinnerBid() {
-        return bidResponse != null ? bidResponse.getWinningBid() : null;
+    final boolean isPrimaryAdServerRequestInProgress() {
+        return isPrimaryAdServerRequestInProgress;
     }
 
     @VisibleForTesting
-    final boolean isPrimaryAdServerRequestInProgress() {
-        return isPrimaryAdServerRequestInProgress;
+    final boolean isExpired() {
+        return expired;
     }
     //endregion ==================== HelperMethods for Unit Tests
 }

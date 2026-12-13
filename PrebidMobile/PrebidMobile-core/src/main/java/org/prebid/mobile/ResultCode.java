@@ -72,5 +72,14 @@ public enum ResultCode {
     /**
      * Check @{@link org.prebid.mobile.api.original.PrebidRequest} object that you put into fetchDemand().
      */
-    INVALID_PREBID_REQUEST_OBJECT
+    INVALID_PREBID_REQUEST_OBJECT,
+    /**
+     * Prebid Server returned bids, but none had successful cache entries.
+     */
+    NO_CACHED_BIDS,
+    /**
+     * The bid request was not sent because the Prebid SDK has not finished initializing. Wait for
+     * {@code SdkInitializationListener.onInitializationComplete()} before calling fetchDemand().
+     */
+    SDK_NOT_INITIALIZED
 }

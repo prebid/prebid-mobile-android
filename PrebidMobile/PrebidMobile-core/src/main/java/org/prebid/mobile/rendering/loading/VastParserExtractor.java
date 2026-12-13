@@ -19,6 +19,7 @@ package org.prebid.mobile.rendering.loading;
 import android.text.TextUtils;
 import android.util.Log;
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import androidx.annotation.VisibleForTesting;
 import org.prebid.mobile.LogUtil;
 import org.prebid.mobile.api.exceptions.AdException;
@@ -27,16 +28,26 @@ import org.prebid.mobile.rendering.models.internal.VastExtractorResult;
 import org.prebid.mobile.rendering.networking.BaseNetworkTask;
 import org.prebid.mobile.rendering.networking.ResponseHandler;
 import org.prebid.mobile.rendering.networking.modelcontrollers.AsyncVastLoader;
+import org.prebid.mobile.rendering.networking.tracking.TrackingManager;
 import org.prebid.mobile.rendering.parser.AdResponseParserBase;
 import org.prebid.mobile.rendering.parser.AdResponseParserVast;
 import org.prebid.mobile.rendering.utils.helpers.Utils;
 import org.prebid.mobile.rendering.video.vast.VASTErrorCodes;
+
+import java.net.HttpURLConnection;
+import java.util.List;
 
 public class VastParserExtractor {
 
     private static final String TAG = VastParserExtractor.class.getSimpleName();
 
     public static final int WRAPPER_NESTING_LIMIT = 5;
+
+    static final String NO_ADS_MESSAGE = "VAST response has no ads";
+
+    // An HTTP 204 (No Content) answer to a VASTAdTagURI is read as this VAST response without ads, so it is reported
+    // with 303 and can fall back on no ad, like an empty <VAST/>.
+    private static final String NO_CONTENT_VAST = "<VAST version=\"4.3\"/>";
 
     private final AsyncVastLoader asyncVastLoader = new AsyncVastLoader();
     @NonNull private final VastParserExtractor.Listener listener;
@@ -49,6 +60,11 @@ public class VastParserExtractor {
     private final ResponseHandler responseHandler = new ResponseHandler() {
         @Override
         public void onResponse(BaseNetworkTask.GetUrlResult response) {
+            if (response.statusCode == HttpURLConnection.HTTP_NO_CONTENT) {
+                LogUtil.debug(TAG, "VAST Wrapper request answered with HTTP 204, no ads");
+                performVastUnwrap(NO_CONTENT_VAST);
+                return;
+            }
             performVastUnwrap(response.responseString);
         }
 
@@ -117,10 +133,18 @@ public class VastParserExtractor {
 
         latestVastWrapperParser = adResponseParserVast;
 
+        // A response without ads, either the initial one or one after wrappers, ends the chain.
+        if (latestVastWrapperParser.hasNoAds()) {
+            onNoAds();
+            return;
+        }
+
         // Check if this response is a wrapper
         String vastUrl = latestVastWrapperParser.getVastUrl();
         if (!TextUtils.isEmpty(vastUrl)) {
             if (vastWrapperCount >= WRAPPER_NESTING_LIMIT) {
+                // VAST 4.3, section 2.3.5.1: report 302 to every Wrapper in the chain, the one not followed included.
+                fireErrorUrls(rootVastParser.getWrapperChainErrorUrls(), VASTErrorCodes.WRAPPER_LIMIT_REACH_ERROR);
                 final AdException adException = new AdException(
                         AdException.INTERNAL_ERROR,
                         VASTErrorCodes.WRAPPER_LIMIT_REACH_ERROR.toString()
@@ -136,6 +160,52 @@ public class VastParserExtractor {
         else {
             final AdResponseParserBase[] parserArray = {rootVastParser, latestVastWrapperParser};
             listener.onResult(new VastExtractorResult(parserArray));
+        }
+    }
+
+    // The no-ad response is reported with the [ERRORCODE] macro replaced with 303, as VAST 4.3, section 2.3.6.4 asks.
+    // The load goes on with another ad if a Wrapper above it has fallbackOnNoAd="true", and fails otherwise.
+    private void onNoAds() {
+        final AdResponseParserVast fallbackParser = findNoAdFallback();
+        if (fallbackParser == null) {
+            // Report it to the <VAST>-level Error URIs of every response in the chain and to each wrapper followed
+            // in it, then end the load.
+            fireErrorUrls(rootVastParser.getNoAdsErrorUrls(), VASTErrorCodes.NO_AD_IN_WRAPPER_ERROR);
+
+            final AdException adException = new AdException(AdException.INTERNAL_ERROR, NO_ADS_MESSAGE);
+            listener.onResult(createExtractorFailureResult(adException));
+            return;
+        }
+
+        // A Wrapper with fallbackOnNoAd="true" led to no ad (VAST 4.3, section 3.19). Report the no-ad response and
+        // the wrappers up to and including the fallback one, then play a stand-alone InLine ad of the response that
+        // contains that Wrapper. That response and the ones above it are not reported, because an ad is still played.
+        fireErrorUrls(fallbackParser.getWrappedNoAdsErrorUrls(), VASTErrorCodes.NO_AD_IN_WRAPPER_ERROR);
+
+        LogUtil.debug(TAG, "VAST Wrapper led to no ad, falling back on a stand-alone InLine ad of its response");
+        fallbackParser.fallBackOnNoAd();
+        latestVastWrapperParser = fallbackParser;
+        final AdResponseParserBase[] parserArray = {rootVastParser, latestVastWrapperParser};
+        listener.onResult(new VastExtractorResult(parserArray));
+    }
+
+    // The closest response above the no-ad one that can fall back on no ad, or null if there is none.
+    // A response that can't passes the no-ad failure on to the responses above it.
+    @Nullable
+    private AdResponseParserVast findNoAdFallback() {
+        AdResponseParserVast fallbackParser = null;
+        for (AdResponseParserVast parser = rootVastParser; parser.getWrappedVASTXml() != null;
+             parser = parser.getWrappedVASTXml()) {
+            if (parser.canFallBackOnNoAd()) {
+                fallbackParser = parser;
+            }
+        }
+        return fallbackParser;
+    }
+
+    private static void fireErrorUrls(List<String> errorUrls, VASTErrorCodes errorCode) {
+        for (String errorUrl : errorUrls) {
+            TrackingManager.getInstance().fireEventTrackingURL(errorCode.replaceErrorCodeMacro(errorUrl));
         }
     }
 

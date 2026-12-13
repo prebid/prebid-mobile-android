@@ -44,16 +44,6 @@ public class BaseNetworkTask
 
     public static final int MAX_REDIRECTS_COUNT = 5;
 
-    /**
-     * Read timeout for a single request: the publisher's configured value once one has
-     * been set, otherwise {@link #SOCKET_TIMEOUT}. Exposed so callers outside this
-     * class apply the same policy instead of repeating the condition, which would then
-     * be free to drift from it.
-     */
-    public static int readTimeoutMillis() {
-        return PrebidMobile.getTimeoutModified() ? PrebidMobile.getTimeoutMillis() : SOCKET_TIMEOUT;
-    }
-
     public static final String REDIRECT_TASK = "RedirectTask";
     public static final String DOWNLOAD_TASK = "DownloadTask";
     public static final String STATUS_TASK = "StatusTask";
@@ -112,13 +102,8 @@ public class BaseNetworkTask
             return;
         }
 
-        //differentiate between vast response & normal tracking response
-        //Ex: <VAST version="2.0"> </VAST> is a wrong response for av calls. So should fail
-        if (urlResult.responseString != null && urlResult.responseString.length() < 100 && urlResult.responseString.contains("<VAST")) {
-            ((ResponseHandler) responseHandler).onError("Invalid VAST Response: less than 100 characters.", delta);
-        } else {
-            ((ResponseHandler) responseHandler).onResponse(urlResult);
-        }
+        // A short VAST response such as <VAST version="4.3"/> is a valid answer without ads (VAST 4.3, 2.3.6.4).
+        ((ResponseHandler) responseHandler).onResponse(urlResult);
 
         destroy();
     }
@@ -145,6 +130,15 @@ public class BaseNetworkTask
     /*  NOTE THIS GETS OVERRIDDEN IN CHILD CLASS */
     public GetUrlResult customParser(int code, URLConnection urlConnection) {
         return result;
+    }
+
+    /**
+     * Returns true if an HTTP 204 (No Content) answer goes to {@code onResponse} with an empty response string and
+     * {@link GetUrlResult#statusCode} 204. By default it is an error, because a bid request answered with 204 has
+     * no bids.
+     */
+    protected boolean acceptsNoContent() {
+        return false;
     }
 
     public GetUrlResult sendRequest(GetUrlParams param) throws Exception {
@@ -278,10 +272,7 @@ public class BaseNetworkTask
         connection.setRequestProperty(CONTENT_TYPE_HEADER, CONTENT_TYPE_HEADER_VALUE);
         this.setCustomHeadersIfAvailable(connection);
 
-        connection.setConnectTimeout(PrebidMobile.getTimeoutMillis());
-        if (!(this instanceof FileDownloadTask)) {
-            connection.setReadTimeout(readTimeoutMillis());
-        }
+        applyTimeouts(connection);
 
         if ("POST".equals(param.requestType)) {
             // Send post request
@@ -309,6 +300,20 @@ public class BaseNetworkTask
         byte[] bytes = requestBody.getBytes("UTF-8");
         for (byte b : bytes) {
             requestStream.write(b);
+        }
+    }
+
+    /**
+     * Read timeout of a request connection, redirects included. File downloads have none.
+     */
+    public static int getReadTimeoutMillis() {
+        return PrebidMobile.getTimeoutModified() ? PrebidMobile.getTimeoutMillis() : SOCKET_TIMEOUT;
+    }
+
+    private void applyTimeouts(URLConnection connection) {
+        connection.setConnectTimeout(PrebidMobile.getTimeoutMillis());
+        if (!(this instanceof FileDownloadTask)) {
+            connection.setReadTimeout(getReadTimeoutMillis());
         }
     }
 
@@ -356,6 +361,8 @@ public class BaseNetworkTask
                 }
                 redirected = true;
                 connection = target.openConnection();
+                // Without this the redirected connection has no timeouts and can block forever.
+                applyTimeouts(connection);
                 redirects++;
             }
         }
@@ -370,6 +377,9 @@ public class BaseNetworkTask
 
         if (httpURLResponseCode == 200) {
             response = readResponse(connection.getInputStream());
+        }
+        else if (httpURLResponseCode == HttpURLConnection.HTTP_NO_CONTENT && acceptsNoContent()) {
+            LogUtil.debug(TAG, "Response code 204. No content.");
         }
         else if (httpURLResponseCode >= 400 && httpURLResponseCode < 600) {
             String status = String.format(

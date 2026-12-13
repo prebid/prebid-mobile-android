@@ -23,6 +23,7 @@ import android.os.Looper;
 import android.view.View;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 
 import org.prebid.mobile.AdSize;
 import org.prebid.mobile.LogUtil;
@@ -38,6 +39,11 @@ import org.prebid.mobile.rendering.bidding.listeners.BannerEventListener;
  * to make a request to GAM SDK and pass the targeting parameters. This class also creates the GAM's
  * PublisherAdViews, initializes them and listens for the callback methods. And pass the GAM ad event to
  * Prebid Rendering SDK via BannerEventListener.
+ * <p>
+ * When GAM wins, the size of the creative it served is reported to the banner, see
+ * {@code BannerView.getCreativeSize()}. Refresh is expected to be driven by the Prebid banner. If
+ * refresh is configured on the GAM ad unit itself, GAM reloads the displayed ad in place without
+ * notifying the banner, so the banner keeps reporting the size of the creative GAM first served.
  */
 public class GamBannerEventHandler implements BannerEventHandler, GamAdEventListener {
 
@@ -56,6 +62,7 @@ public class GamBannerEventHandler implements BannerEventHandler, GamAdEventList
 
     private BannerEventListener bannerEventListener;
     private Handler appEventHandler;
+    private AdManagerRequestConfiguration adManagerRequestConfiguration;
 
     private boolean isExpectingAppEvent;
 
@@ -72,6 +79,17 @@ public class GamBannerEventHandler implements BannerEventHandler, GamAdEventList
         applicationContext = context.getApplicationContext();
         this.gamAdUnitId = gamAdUnitId;
         this.adSizes = adSizes;
+    }
+
+    public void setAdManagerRequestConfiguration(
+            @Nullable AdManagerRequestConfiguration adManagerRequestConfiguration
+    ) {
+        this.adManagerRequestConfiguration = adManagerRequestConfiguration;
+    }
+
+    @Nullable
+    public AdManagerRequestConfiguration getAdManagerRequestConfiguration() {
+        return adManagerRequestConfiguration;
     }
 
     public static AdSize[] convertGamAdSize(com.google.android.gms.ads.AdSize... sizes) {
@@ -154,7 +172,7 @@ public class GamBannerEventHandler implements BannerEventHandler, GamAdEventList
         }
 
         requestBanner.setManualImpressionsEnabled(true);
-        requestBanner.loadAd(bid);
+        requestBanner.loadAd(bid, adManagerRequestConfiguration);
     }
 
     @Override
@@ -189,8 +207,7 @@ public class GamBannerEventHandler implements BannerEventHandler, GamAdEventList
             PublisherAdViewWrapper gamBannerView = requestBanner;
             requestBanner = null;
             recycleCurrentBanner();
-            embeddedBanner = gamBannerView;
-            bannerEventListener.onAdServerWin(getView(gamBannerView));
+            handleAdServerWin(gamBannerView);
         }
     }
 
@@ -228,13 +245,28 @@ public class GamBannerEventHandler implements BannerEventHandler, GamAdEventList
         PublisherAdViewWrapper gamBannerView = requestBanner;
         requestBanner = null;
         recycleCurrentBanner();
-        embeddedBanner = gamBannerView;
         isExpectingAppEvent = false;
-        bannerEventListener.onAdServerWin(getView(gamBannerView));
+        handleAdServerWin(gamBannerView);
+    }
+
+    private void handleAdServerWin(PublisherAdViewWrapper gamBannerView) {
+        embeddedBanner = gamBannerView;
+        bannerEventListener.onAdServerWin(getView(gamBannerView), getAdSize(gamBannerView));
+        // Manual impressions are enabled on every request, so GAM counts nothing for its own
+        // winning ad until this is called. GMA renders that ad itself, so it never reaches
+        // trackImpression().
+        if (gamBannerView != null) {
+            gamBannerView.recordManualImpression();
+        }
     }
 
     private View getView(PublisherAdViewWrapper gamBannerView) {
         return gamBannerView != null ? gamBannerView.getView() : null;
+    }
+
+    @Nullable
+    private AdSize getAdSize(PublisherAdViewWrapper gamBannerView) {
+        return gamBannerView != null ? gamBannerView.getAdSize() : null;
     }
 
     private void handleAdFailure(int errorCode) {

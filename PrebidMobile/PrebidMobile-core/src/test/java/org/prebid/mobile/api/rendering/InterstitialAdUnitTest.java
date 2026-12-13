@@ -18,10 +18,16 @@ package org.prebid.mobile.api.rendering;
 
 import android.app.Activity;
 import android.content.Context;
+import android.os.Looper;
+import org.json.JSONObject;
+import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.Mock;
+import org.mockito.MockedConstruction;
 import org.mockito.MockitoAnnotations;
 import org.prebid.mobile.AdSize;
 import org.prebid.mobile.PrebidMobile;
@@ -29,6 +35,7 @@ import org.prebid.mobile.api.data.AdFormat;
 import org.prebid.mobile.api.data.AdUnitFormat;
 import org.prebid.mobile.api.exceptions.AdException;
 import org.prebid.mobile.api.rendering.listeners.InterstitialAdUnitListener;
+import org.prebid.mobile.api.rendering.pluginrenderer.PrebidMobilePluginRegister;
 import org.prebid.mobile.api.rendering.pluginrenderer.PrebidMobilePluginRenderer;
 import org.prebid.mobile.configuration.AdUnitConfiguration;
 import org.prebid.mobile.rendering.bidding.data.bid.Bid;
@@ -40,12 +47,16 @@ import org.prebid.mobile.rendering.bidding.listeners.BidRequesterListener;
 import org.prebid.mobile.rendering.bidding.listeners.InterstitialEventListener;
 import org.prebid.mobile.rendering.bidding.loader.BidLoader;
 import org.prebid.mobile.rendering.models.AdPosition;
+import org.prebid.mobile.rendering.models.openrtb.bidRequests.MobileSdkPassThrough;
+import org.prebid.mobile.rendering.networking.WinNotifier;
 import org.prebid.mobile.test.utils.WhiteBox;
 import org.prebid.mobile.testutils.FakePrebidMobilePluginRenderer;
 import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
+import org.robolectric.Shadows;
 
 import java.util.EnumSet;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.Assert.*;
 import static org.mockito.Mockito.*;
@@ -70,9 +81,12 @@ public class InterstitialAdUnitTest {
     @Mock
     InterstitialController mockInterstitialController;
 
+    private PrebidMobilePluginRenderer defaultRendererBeforeTest;
+
     @Before
     public void setup() {
         MockitoAnnotations.initMocks(this);
+        defaultRendererBeforeTest = PrebidMobilePluginRegister.getInstance().getDefaultPluginRenderer();
 
         context = Robolectric.buildActivity(Activity.class).create().get();
 
@@ -85,6 +99,19 @@ public class InterstitialAdUnitTest {
 
         final AdUnitConfiguration adUnitConfig = interstitialAdUnit.config;
         assertEquals(AdPosition.FULLSCREEN.getValue(), adUnitConfig.getAdPositionValue());
+    }
+
+    // Tests replace the default Prebid renderer in the global register: put back what was there.
+    @After
+    public void tearDown() {
+        PrebidMobilePluginRegister register = PrebidMobilePluginRegister.getInstance();
+        PrebidMobilePluginRenderer current = register.getDefaultPluginRenderer();
+        if (current != null) {
+            register.unregisterPlugin(current);
+        }
+        if (defaultRendererBeforeTest != null) {
+            register.registerPlugin(defaultRendererBeforeTest);
+        }
     }
 
     @Test
@@ -147,19 +174,19 @@ public class InterstitialAdUnitTest {
 
     @Test
     public void loadAdWithInvalidInterstitialAdState_DoNothing() {
-        changeInterstitialState(LOADING);
+        RenderingTestUtils.changeInterstitialState(interstitialAdUnit, LOADING);
         interstitialAdUnit.loadAd();
         verifyNoInteractions(mockBidLoader);
 
-        changeInterstitialState(BaseInterstitialAdUnit.InterstitialAdUnitState.READY_TO_DISPLAY_PREBID);
+        RenderingTestUtils.changeInterstitialState(interstitialAdUnit, BaseInterstitialAdUnit.InterstitialAdUnitState.READY_TO_DISPLAY_PREBID);
         interstitialAdUnit.loadAd();
         verifyNoInteractions(mockBidLoader);
 
-        changeInterstitialState(BaseInterstitialAdUnit.InterstitialAdUnitState.READY_TO_DISPLAY_GAM);
+        RenderingTestUtils.changeInterstitialState(interstitialAdUnit, BaseInterstitialAdUnit.InterstitialAdUnitState.READY_TO_DISPLAY_GAM);
         interstitialAdUnit.loadAd();
         verifyNoInteractions(mockBidLoader);
 
-        changeInterstitialState(BaseInterstitialAdUnit.InterstitialAdUnitState.PREBID_LOADING);
+        RenderingTestUtils.changeInterstitialState(interstitialAdUnit, BaseInterstitialAdUnit.InterstitialAdUnitState.PREBID_LOADING);
         interstitialAdUnit.loadAd();
         verifyNoInteractions(mockBidLoader);
     }
@@ -180,7 +207,7 @@ public class InterstitialAdUnitTest {
 
     @Test
     public void showWhenAuctionWinnerIsGAM_ShowGam() {
-        changeInterstitialState(READY_TO_DISPLAY_GAM);
+        RenderingTestUtils.changeInterstitialState(interstitialAdUnit, READY_TO_DISPLAY_GAM);
 
         interstitialAdUnit.show();
 
@@ -191,7 +218,7 @@ public class InterstitialAdUnitTest {
     public void showWhenAuctionWinnerIsPrebid_ShowPrebid() {
         final InterstitialController mockInterstitialController = mock(InterstitialController.class);
 
-        changeInterstitialState(READY_TO_DISPLAY_PREBID);
+        RenderingTestUtils.changeInterstitialState(interstitialAdUnit, READY_TO_DISPLAY_PREBID);
 
         WhiteBox.setInternalState(interstitialAdUnit, "interstitialController", mockInterstitialController);
         interstitialAdUnit.show();
@@ -201,23 +228,152 @@ public class InterstitialAdUnitTest {
 
     @Test
     public void isLoadedWhenAuctionIsNotReadyForDisplay_ReturnFalse() {
-        changeInterstitialState(READY_FOR_LOAD);
+        RenderingTestUtils.changeInterstitialState(interstitialAdUnit, READY_FOR_LOAD);
         assertFalse(interstitialAdUnit.isLoaded());
 
-        changeInterstitialState(LOADING);
+        RenderingTestUtils.changeInterstitialState(interstitialAdUnit, LOADING);
         assertFalse(interstitialAdUnit.isLoaded());
 
-        changeInterstitialState(PREBID_LOADING);
+        RenderingTestUtils.changeInterstitialState(interstitialAdUnit, PREBID_LOADING);
         assertFalse(interstitialAdUnit.isLoaded());
     }
 
     @Test
     public void isLoadedWhenAuctionIsReadyForDisplay_ReturnTrue() {
-        changeInterstitialState(READY_TO_DISPLAY_PREBID);
+        RenderingTestUtils.changeInterstitialState(interstitialAdUnit, READY_TO_DISPLAY_PREBID);
         assertTrue(interstitialAdUnit.isLoaded());
 
-        changeInterstitialState(READY_TO_DISPLAY_GAM);
+        RenderingTestUtils.changeInterstitialState(interstitialAdUnit, READY_TO_DISPLAY_GAM);
         assertTrue(interstitialAdUnit.isLoaded());
+    }
+
+    @Test
+    public void whenReadyAdExpires_NotifyListenerAndKeepAdLoaded() {
+        receiveBid(1);
+        interstitialAdUnit.controllerListener.onInterstitialReadyForDisplay();
+
+        assertTrue(interstitialAdUnit.isLoaded());
+
+        Shadows.shadowOf(Looper.getMainLooper()).idleFor(1, TimeUnit.SECONDS);
+
+        assertTrue(interstitialAdUnit.isExpired());
+        assertTrue(interstitialAdUnit.isLoaded());
+        assertEquals(READY_TO_DISPLAY_PREBID, interstitialAdUnit.getAdUnitState());
+        verify(mockInterstitialController, never()).destroy();
+        verify(mockInterstitialAdUnitListener, times(1)).onAdExpired(interstitialAdUnit);
+    }
+
+    @Test
+    public void whenBidExpiresWhileAdIsLoading_NotifyExpiredRightAfterLoaded() {
+        receiveBid(1);
+        Shadows.shadowOf(Looper.getMainLooper()).idleFor(1, TimeUnit.SECONDS);
+
+        verify(mockInterstitialAdUnitListener, never()).onAdExpired(interstitialAdUnit);
+
+        interstitialAdUnit.controllerListener.onInterstitialReadyForDisplay();
+
+        InOrder inOrder = inOrder(mockInterstitialAdUnitListener);
+        inOrder.verify(mockInterstitialAdUnitListener).onAdLoaded(interstitialAdUnit);
+        inOrder.verify(mockInterstitialAdUnitListener).onAdExpired(interstitialAdUnit);
+        assertTrue(interstitialAdUnit.isExpired());
+        assertTrue(interstitialAdUnit.isLoaded());
+    }
+
+    @Test
+    public void whenCreativeLoadsSlowly_ExpirationStillCountsFromBidReceipt() {
+        receiveBid(2);
+        Shadows.shadowOf(Looper.getMainLooper()).idleFor(1, TimeUnit.SECONDS);
+        interstitialAdUnit.controllerListener.onInterstitialReadyForDisplay();
+
+        verify(mockInterstitialAdUnitListener, never()).onAdExpired(interstitialAdUnit);
+
+        Shadows.shadowOf(Looper.getMainLooper()).idleFor(1, TimeUnit.SECONDS);
+
+        verify(mockInterstitialAdUnitListener).onAdExpired(interstitialAdUnit);
+    }
+
+    @Test
+    public void showWhenReadyAdExpired_ShowPrebid() {
+        receiveBid(1);
+        interstitialAdUnit.controllerListener.onInterstitialReadyForDisplay();
+        Shadows.shadowOf(Looper.getMainLooper()).idleFor(1, TimeUnit.SECONDS);
+
+        interstitialAdUnit.show();
+
+        verify(mockInterstitialController).show();
+    }
+
+    @Test
+    public void loadAdWhenReadyAdExpired_ReleaseExpiredAdAndLoadNewOne() {
+        receiveBid(1);
+        interstitialAdUnit.controllerListener.onInterstitialReadyForDisplay();
+        Shadows.shadowOf(Looper.getMainLooper()).idleFor(1, TimeUnit.SECONDS);
+
+        interstitialAdUnit.loadAd();
+
+        assertFalse(interstitialAdUnit.isExpired());
+        assertFalse(interstitialAdUnit.isLoaded());
+        verify(mockInterstitialController).destroy();
+        verify(mockBidLoader).load();
+    }
+
+    @Test
+    public void whenDisplayedAdExpirationTimerFires_DoNotNotifyExpired() {
+        receiveBid(1);
+        interstitialAdUnit.controllerListener.onInterstitialReadyForDisplay();
+        interstitialAdUnit.controllerListener.onInterstitialDisplayed();
+        Shadows.shadowOf(Looper.getMainLooper()).idleFor(1, TimeUnit.SECONDS);
+
+        assertFalse(interstitialAdUnit.isExpired());
+        verify(mockInterstitialController, never()).destroy();
+        verify(mockInterstitialAdUnitListener, never()).onAdExpired(interstitialAdUnit);
+    }
+
+    @Test
+    public void whenAdServerWins_DoNotNotifyExpired() {
+        receiveBid(1);
+        RenderingTestUtils.getInterstitialEventListener(interstitialAdUnit).onAdServerWin();
+        Shadows.shadowOf(Looper.getMainLooper()).idleFor(1, TimeUnit.SECONDS);
+
+        assertFalse(interstitialAdUnit.isExpired());
+        assertTrue(interstitialAdUnit.isLoaded());
+        verify(mockInterstitialAdUnitListener, never()).onAdExpired(interstitialAdUnit);
+    }
+
+    @Test
+    public void whenDestroyedBeforeExpiration_DoNotNotifyExpired() {
+        receiveBid(1);
+        interstitialAdUnit.controllerListener.onInterstitialReadyForDisplay();
+        interstitialAdUnit.destroy();
+        Shadows.shadowOf(Looper.getMainLooper()).idleFor(1, TimeUnit.SECONDS);
+
+        assertFalse(interstitialAdUnit.isExpired());
+        verify(mockInterstitialAdUnitListener, never()).onAdExpired(interstitialAdUnit);
+    }
+
+    @Test
+    public void whenLoadAdBeforeExpiration_DoNotNotifyExpiredFromPreviousTimer() {
+        receiveBid(1);
+        interstitialAdUnit.controllerListener.onInterstitialReadyForDisplay();
+        RenderingTestUtils.changeInterstitialState(interstitialAdUnit, READY_FOR_LOAD);
+
+        interstitialAdUnit.loadAd();
+        Shadows.shadowOf(Looper.getMainLooper()).idleFor(1, TimeUnit.SECONDS);
+
+        assertFalse(interstitialAdUnit.isExpired());
+        verify(mockBidLoader).load();
+        verify(mockInterstitialAdUnitListener, never()).onAdExpired(interstitialAdUnit);
+    }
+
+    @Test
+    public void whenReadyWithoutExpiration_DoNotNotifyExpired() {
+        receiveBid(null);
+        interstitialAdUnit.controllerListener.onInterstitialReadyForDisplay();
+        Shadows.shadowOf(Looper.getMainLooper()).idleFor(1, TimeUnit.SECONDS);
+
+        assertFalse(interstitialAdUnit.isExpired());
+        assertTrue(interstitialAdUnit.isLoaded());
+        verify(mockInterstitialAdUnitListener, never()).onAdExpired(interstitialAdUnit);
     }
 
     @Test
@@ -237,7 +393,7 @@ public class InterstitialAdUnitTest {
 
         when(mockBidResponse.getWinningBid()).thenReturn(mockBid);
 
-        BidRequesterListener listener = getBidRequesterListener();
+        BidRequesterListener listener = RenderingTestUtils.getBidRequesterListener(interstitialAdUnit);
         listener.onFetchCompleted(mockBidResponse);
 
         verify(mockInterstitialEventHandler, times(1)).requestAdWithBid(eq(mockBid));
@@ -246,7 +402,7 @@ public class InterstitialAdUnitTest {
 
     @Test
     public void onError_RequestAdWitNullBid() {
-        BidRequesterListener listener = getBidRequesterListener();
+        BidRequesterListener listener = RenderingTestUtils.getBidRequesterListener(interstitialAdUnit);
         listener.onError(any());
 
         verify(mockInterstitialEventHandler, times(1)).requestAdWithBid(eq(null));
@@ -256,7 +412,7 @@ public class InterstitialAdUnitTest {
     //region ================= EventListener tests
     @Test
     public void onPrebidSdkWinAndWinnerBidIsNull_AdStatusReadyForLoadNotifyErrorListener() {
-        final InterstitialEventListener eventListener = getEventListener();
+        final InterstitialEventListener eventListener = RenderingTestUtils.getInterstitialEventListener(interstitialAdUnit);
 
         eventListener.onPrebidSdkWin();
 
@@ -266,7 +422,7 @@ public class InterstitialAdUnitTest {
 
     @Test
     public void onAdServerWin_AdStatusReadyToDisplayGAMNotifyAdLoaded() {
-        final InterstitialEventListener eventListener = getEventListener();
+        final InterstitialEventListener eventListener = RenderingTestUtils.getInterstitialEventListener(interstitialAdUnit);
 
         eventListener.onAdServerWin();
 
@@ -277,7 +433,7 @@ public class InterstitialAdUnitTest {
     @Test
     public void onFailedAndNoWinnerBid_AdStatusReadyForLoadNotifyErrorListener() {
         final AdException exception = new AdException(AdException.INTERNAL_ERROR, "GAM error");
-        final InterstitialEventListener eventListener = getEventListener();
+        final InterstitialEventListener eventListener = RenderingTestUtils.getInterstitialEventListener(interstitialAdUnit);
 
         eventListener.onAdFailed(exception);
 
@@ -290,9 +446,11 @@ public class InterstitialAdUnitTest {
         final BidResponse mockBidResponse = mock(BidResponse.class);
         final InterstitialController mockInterstitialController = mock(InterstitialController.class);
         final Bid mockBid = mock(Bid.class);
-        final InterstitialEventListener spyEventListener = spy(getEventListener());
+        final InterstitialEventListener spyEventListener = spy(RenderingTestUtils.getInterstitialEventListener(interstitialAdUnit));
         when(mockBidResponse.getWinningBid()).thenReturn(mockBid);
         PrebidMobilePluginRenderer fakePrebidRenderer = FakePrebidMobilePluginRenderer.getFakePrebidRenderer(mockInterstitialController, null, true, PREBID_MOBILE_RENDERER_NAME, "1.0");
+        // A renderer whose name is already registered is ignored, so replace it.
+        PrebidMobile.unregisterPluginRenderer(fakePrebidRenderer);
         PrebidMobile.registerPluginRenderer(fakePrebidRenderer);
 
         WhiteBox.setInternalState(interstitialAdUnit, "bidResponse", mockBidResponse);
@@ -305,24 +463,107 @@ public class InterstitialAdUnitTest {
     }
 
     @Test
+    public void onPrebidSdkWin_pluginRendererOwnController_sendsWinNoticeAndLoadsAd() {
+        final BidResponse mockBidResponse = mock(BidResponse.class);
+        when(mockBidResponse.getWinningBid()).thenReturn(mock(Bid.class));
+        when(mockBidResponse.getPreferredPluginRendererName()).thenReturn("CustomRenderer");
+        when(mockBidResponse.getPreferredPluginRendererVersion()).thenReturn("2.0");
+
+        final PrebidMobileInterstitialControllerInterface pluginController = mock(PrebidMobileInterstitialControllerInterface.class);
+        final PrebidMobilePluginRenderer pluginRenderer = spy(
+                FakePrebidMobilePluginRenderer.getFakePrebidRenderer(null, null, true, "CustomRenderer", "2.0")
+        );
+        doReturn(pluginController).when(pluginRenderer).createInterstitialController(any(), any(), any(), any());
+        PrebidMobile.registerPluginRenderer(pluginRenderer);
+        WhiteBox.setInternalState(interstitialAdUnit, "bidResponse", mockBidResponse);
+
+        try (MockedConstruction<WinNotifier> winNotifiers = mockConstruction(WinNotifier.class)) {
+            RenderingTestUtils.getInterstitialEventListener(interstitialAdUnit).onPrebidSdkWin();
+
+            assertEquals(1, winNotifiers.constructed().size());
+            verify(winNotifiers.constructed().get(0)).notifyWin(eq(mockBidResponse), any());
+        } finally {
+            PrebidMobilePluginRegister.getInstance().unregisterPlugin(pluginRenderer);
+        }
+        verify(pluginController).loadAd(any(), eq(mockBidResponse));
+    }
+
+    // The renderer works on a copy: a server side ismuted mutes this ad and never reaches the ad
+    // unit's own configuration, so the next load starts from the publisher's setting again.
+    @Test
+    public void onPrebidSdkWin_serverIsMuted_rendersFromAMutedCopyAndKeepsTheAdUnitUnmuted() throws Exception {
+        interstitialAdUnit.setIsMuted(false);
+        final BidResponse mockBidResponse = mockBidResponseWithServerIsMuted();
+        final InterstitialController mockInterstitialController = mock(InterstitialController.class);
+        PrebidMobilePluginRenderer fakePrebidRenderer = FakePrebidMobilePluginRenderer.getFakePrebidRenderer(
+                mockInterstitialController, null, true, PREBID_MOBILE_RENDERER_NAME, "1.0"
+        );
+        // A renderer whose name is already registered is ignored, so replace it.
+        PrebidMobile.unregisterPluginRenderer(fakePrebidRenderer);
+        PrebidMobile.registerPluginRenderer(fakePrebidRenderer);
+        WhiteBox.setInternalState(interstitialAdUnit, "bidResponse", mockBidResponse);
+
+        RenderingTestUtils.getInterstitialEventListener(interstitialAdUnit).onPrebidSdkWin();
+
+        ArgumentCaptor<AdUnitConfiguration> rendered = ArgumentCaptor.forClass(AdUnitConfiguration.class);
+        verify(mockInterstitialController).loadAd(rendered.capture(), eq(mockBidResponse));
+        assertNotSame("A renderer must never be handed the ad unit's own configuration", interstitialAdUnit.config, rendered.getValue());
+        assertTrue(rendered.getValue().isMuted());
+        assertFalse("The server value must not be written back into the ad unit", interstitialAdUnit.config.isMuted());
+    }
+
+    // A plugin renderer's controller gets the same copy, with the server's rendering controls applied.
+    @Test
+    public void onPrebidSdkWin_pluginRendererOwnController_getsTheServerRenderingControls() throws Exception {
+        final BidResponse mockBidResponse = mockBidResponseWithServerIsMuted();
+        when(mockBidResponse.getPreferredPluginRendererName()).thenReturn("CustomRenderer");
+        when(mockBidResponse.getPreferredPluginRendererVersion()).thenReturn("2.0");
+        final PrebidMobileInterstitialControllerInterface pluginController = mock(PrebidMobileInterstitialControllerInterface.class);
+        final PrebidMobilePluginRenderer pluginRenderer = spy(
+                FakePrebidMobilePluginRenderer.getFakePrebidRenderer(null, null, true, "CustomRenderer", "2.0")
+        );
+        doReturn(pluginController).when(pluginRenderer).createInterstitialController(any(), any(), any(), any());
+        PrebidMobile.registerPluginRenderer(pluginRenderer);
+        WhiteBox.setInternalState(interstitialAdUnit, "bidResponse", mockBidResponse);
+
+        ArgumentCaptor<AdUnitConfiguration> created = ArgumentCaptor.forClass(AdUnitConfiguration.class);
+        ArgumentCaptor<AdUnitConfiguration> loaded = ArgumentCaptor.forClass(AdUnitConfiguration.class);
+        try (MockedConstruction<WinNotifier> ignored = mockConstruction(WinNotifier.class)) {
+            RenderingTestUtils.getInterstitialEventListener(interstitialAdUnit).onPrebidSdkWin();
+
+            verify(pluginRenderer).createInterstitialController(any(), any(), created.capture(), eq(mockBidResponse));
+            verify(pluginController).loadAd(loaded.capture(), eq(mockBidResponse));
+        } finally {
+            PrebidMobilePluginRegister.getInstance().unregisterPlugin(pluginRenderer);
+        }
+        assertSame(created.getValue(), loaded.getValue());
+        assertNotSame(interstitialAdUnit.config, loaded.getValue());
+        assertTrue(loaded.getValue().isMuted());
+        assertFalse(interstitialAdUnit.config.isMuted());
+    }
+
+    private static BidResponse mockBidResponseWithServerIsMuted() throws Exception {
+        BidResponse mockBidResponse = mock(BidResponse.class);
+        when(mockBidResponse.getWinningBid()).thenReturn(mock(Bid.class));
+        when(mockBidResponse.getMobileSdkPassThrough()).thenReturn(MobileSdkPassThrough.create(new JSONObject(
+                "{\"prebid\":{\"passthrough\":[{\"type\":\"prebidmobilesdk\",\"adconfiguration\":{\"ismuted\":true}}]}}"
+        )));
+        return mockBidResponse;
+    }
+
+    @Test
     public void onAdClosed_NotifyAdClosedListener() {
-        final InterstitialEventListener eventListener = getEventListener();
+        final InterstitialEventListener eventListener = RenderingTestUtils.getInterstitialEventListener(interstitialAdUnit);
         eventListener.onAdClosed();
 
         verify(mockInterstitialAdUnitListener, times(1)).onAdClosed(interstitialAdUnit);
     }
     //endregion ================= EventListener tests
 
-    private BidRequesterListener getBidRequesterListener() {
-        return (BidRequesterListener) WhiteBox.getInternalState(interstitialAdUnit, "bidRequesterListener");
-    }
-
-    private InterstitialEventListener getEventListener() {
-        return (InterstitialEventListener) WhiteBox.getInternalState(interstitialAdUnit, "interstitialEventListener");
-    }
-
-    private void changeInterstitialState(BaseInterstitialAdUnit.InterstitialAdUnitState adUnitState) {
-        WhiteBox.setInternalState(interstitialAdUnit, "interstitialAdUnitState", adUnitState);
+    private void receiveBid(Integer expirationTimeSeconds) {
+        BidResponse mockBidResponse = mock(BidResponse.class);
+        when(mockBidResponse.getExpirationTimeSeconds()).thenReturn(expirationTimeSeconds);
+        RenderingTestUtils.getBidRequesterListener(interstitialAdUnit).onFetchCompleted(mockBidResponse);
     }
 
 }

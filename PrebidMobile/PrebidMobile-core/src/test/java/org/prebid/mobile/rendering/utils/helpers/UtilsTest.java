@@ -18,13 +18,17 @@ package org.prebid.mobile.rendering.utils.helpers;
 
 import android.app.Activity;
 import android.content.Context;
+import android.content.ContextWrapper;
 import android.graphics.Point;
+import android.graphics.Rect;
+import android.hardware.display.DisplayManager;
 import android.os.Build;
 import android.util.DisplayMetrics;
 import android.view.Display;
 import android.view.Gravity;
 import android.view.View;
 import android.view.WindowManager;
+import android.view.WindowMetrics;
 import android.widget.FrameLayout;
 import androidx.test.filters.Suppress;
 import junit.framework.TestCase;
@@ -310,6 +314,114 @@ public class UtilsTest extends TestCase {
     }
 
     @Test
+    @Config(sdk = 30)
+    public void testGetScreenSizeUsesMaximumWindowMetricsFromSdkInt30() {
+        WindowManager mockWindowManager = mock(WindowManager.class);
+        WindowMetrics mockMaximumWindowMetrics = mock(WindowMetrics.class);
+
+        when(mockMaximumWindowMetrics.getBounds()).thenReturn(new Rect(0, 0, 2200, 2001));
+        when(mockWindowManager.getMaximumWindowMetrics()).thenReturn(mockMaximumWindowMetrics);
+
+        assertThat(Utils.getScreenWidth(mockWindowManager), equalTo(2200));
+        assertThat(Utils.getScreenHeight(mockWindowManager), equalTo(2001));
+        verify(mockWindowManager, never()).getCurrentWindowMetrics();
+        verify(mockWindowManager, never()).getDefaultDisplay();
+    }
+
+    @Test
+    @Config(sdk = 30)
+    public void testGetWindowSizeUsesCurrentWindowMetricsFromSdkInt30() {
+        WindowManager mockWindowManager = mock(WindowManager.class);
+        WindowMetrics mockCurrentWindowMetrics = mock(WindowMetrics.class);
+
+        when(mockCurrentWindowMetrics.getBounds()).thenReturn(new Rect(0, 0, 1100, 1001));
+        when(mockWindowManager.getCurrentWindowMetrics()).thenReturn(mockCurrentWindowMetrics);
+
+        assertThat(Utils.getWindowWidth(mockWindowManager), equalTo(1100));
+        assertThat(Utils.getWindowHeight(mockWindowManager), equalTo(1001));
+        verify(mockWindowManager, never()).getMaximumWindowMetrics();
+        verify(mockWindowManager, never()).getDefaultDisplay();
+    }
+
+    @Test
+    @Config(sdk = 30)
+    public void testGetScreenSizeReturnsZeroWithoutWindowManager() {
+        assertThat(Utils.getScreenWidth(null), equalTo(0));
+        assertThat(Utils.getScreenHeight(null), equalTo(0));
+        assertThat(Utils.getWindowWidth(null), equalTo(0));
+        assertThat(Utils.getWindowHeight(null), equalTo(0));
+    }
+
+    @Test
+    @Config(sdk = {30, 31, 34})
+    public void getWindowManager_visualContextProvidesItsOwn() {
+        Activity activity = spy(Robolectric.buildActivity(Activity.class).create().get());
+        Object activityWindowManager = activity.getSystemService(Context.WINDOW_SERVICE);
+
+        assertNotNull(activityWindowManager);
+        Assert.assertSame(activityWindowManager, Utils.getWindowManager(activity));
+        Assert.assertSame(activityWindowManager, Utils.getWindowManager(new ContextWrapper(activity)));
+        verify(activity, never()).createWindowContext(anyInt(), any());
+    }
+
+    @Test
+    @Config(sdk = {30, 31, 34})
+    public void getWindowManager_applicationContextSharesOneWindowContext() {
+        Context applicationContext = spy(RuntimeEnvironment.getApplication());
+        doReturn(applicationContext).when(applicationContext).getApplicationContext();
+        doThrow(new AssertionError("WindowManager requires a visual context"))
+                .when(applicationContext).getSystemService(Context.WINDOW_SERVICE);
+        Context serviceContext = mock(Context.class);
+        when(serviceContext.getApplicationContext()).thenReturn(applicationContext);
+
+        WindowManager windowManager = Utils.getWindowManager(applicationContext);
+
+        assertNotNull(windowManager);
+        Assert.assertSame(windowManager, Utils.getWindowManager(applicationContext));
+        Assert.assertSame(windowManager, Utils.getWindowManager(serviceContext));
+        verify(applicationContext, times(1)).createDisplayContext(any(Display.class));
+        verify(applicationContext, never()).getSystemService(Context.WINDOW_SERVICE);
+        verify(serviceContext, never()).getSystemService(anyString());
+    }
+
+    @Test
+    @Config(sdk = {30, 31, 34})
+    public void getWindowManager_windowContextFailureReturnsNullAndRetries() {
+        Context applicationContext = mock(Context.class);
+        DisplayManager displayManager = mock(DisplayManager.class);
+        Display display = mock(Display.class);
+        Context displayContext = mock(Context.class);
+        Context windowContext = mock(Context.class);
+        WindowManager windowManager = mock(WindowManager.class);
+        when(applicationContext.getApplicationContext()).thenReturn(applicationContext);
+        when(applicationContext.getSystemService(Context.DISPLAY_SERVICE)).thenReturn(displayManager);
+        when(displayManager.getDisplay(Display.DEFAULT_DISPLAY)).thenReturn(display);
+        when(applicationContext.createDisplayContext(display)).thenReturn(displayContext);
+        when(displayContext.createWindowContext(WindowManager.LayoutParams.TYPE_APPLICATION, null))
+                .thenThrow(new UnsupportedOperationException("Too many unused window contexts"))
+                .thenReturn(windowContext);
+        when(windowContext.getSystemService(Context.WINDOW_SERVICE)).thenReturn(windowManager);
+
+        assertNull(Utils.getWindowManager(applicationContext));
+        Assert.assertSame(windowManager, Utils.getWindowManager(applicationContext));
+        Assert.assertSame(windowManager, Utils.getWindowManager(applicationContext));
+        verify(displayContext, times(2)).createWindowContext(WindowManager.LayoutParams.TYPE_APPLICATION, null);
+        verify(applicationContext, never()).getSystemService(Context.WINDOW_SERVICE);
+    }
+
+    @Test
+    @Config(sdk = {19, 29})
+    public void getWindowManager_belowApi30UsesContext() {
+        Context applicationContext = mock(Context.class);
+        WindowManager windowManager = mock(WindowManager.class);
+        when(applicationContext.getSystemService(Context.WINDOW_SERVICE)).thenReturn(windowManager);
+
+        Assert.assertSame(windowManager, Utils.getWindowManager(applicationContext));
+        verify(applicationContext, never()).getSystemService(Context.DISPLAY_SERVICE);
+        assertNull(Utils.getWindowManager(null));
+    }
+
+    @Test
     public void generateSHA1ByteTest() {
         byte[] array = {1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 3};
         assertNotEquals(array, Utils.generateSHA1(array));
@@ -344,6 +456,12 @@ public class UtilsTest extends TestCase {
     public void isVastWithVastDataContainsSingleQuotes_ReturnTrue() throws IOException {
         String vast = ResourceUtils.convertResourceToString("ad_inline_contains_single_quotes.xml");
         assertTrue(Utils.isVast(vast));
+    }
+
+    @Test
+    public void isVastWithSelfClosingRoot_ReturnTrue() {
+        assertTrue(Utils.isVast("<VAST version=\"4.3\"/>"));
+        assertTrue(Utils.isVast("<VAST version='3.0' />"));
     }
 
     @Test
@@ -411,7 +529,7 @@ public class UtilsTest extends TestCase {
         View closeView = Utils.createCloseView(activity);
         FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) (closeView.getLayoutParams());
 
-        assertEquals(Gravity.END | Gravity.TOP, params.gravity);
+        assertEquals(Gravity.RIGHT | Gravity.TOP, params.gravity);
         assertEquals(FrameLayout.LayoutParams.WRAP_CONTENT, params.width);
         assertEquals(FrameLayout.LayoutParams.WRAP_CONTENT, params.height);
     }
@@ -423,7 +541,7 @@ public class UtilsTest extends TestCase {
         View closeView = Utils.createCloseView(activity, null);
         FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) (closeView.getLayoutParams());
 
-        assertEquals(Gravity.END | Gravity.TOP, params.gravity);
+        assertEquals(Gravity.RIGHT | Gravity.TOP, params.gravity);
         assertEquals(FrameLayout.LayoutParams.WRAP_CONTENT, params.width);
         assertEquals(FrameLayout.LayoutParams.WRAP_CONTENT, params.height);
     }
@@ -437,7 +555,7 @@ public class UtilsTest extends TestCase {
         View closeView = Utils.createCloseView(activity, properties);
         FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) (closeView.getLayoutParams());
 
-        assertEquals(Gravity.END | Gravity.TOP, params.gravity);
+        assertEquals(Gravity.RIGHT | Gravity.TOP, params.gravity);
         assertEquals(FrameLayout.LayoutParams.WRAP_CONTENT, params.width);
         assertEquals(FrameLayout.LayoutParams.WRAP_CONTENT, params.height);
     }
@@ -451,7 +569,7 @@ public class UtilsTest extends TestCase {
         View closeView = Utils.createCloseView(activity, properties);
         FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) (closeView.getLayoutParams());
 
-        assertEquals(Gravity.END | Gravity.TOP, params.gravity);
+        assertEquals(Gravity.RIGHT | Gravity.TOP, params.gravity);
         assertEquals(216, params.width);
         assertEquals(216, params.height);
         assertEquals(43, closeView.getPaddingTop());
@@ -466,7 +584,7 @@ public class UtilsTest extends TestCase {
         View closeView = Utils.createCloseView(activity, properties);
         FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) (closeView.getLayoutParams());
 
-        assertEquals(Gravity.START | Gravity.TOP, params.gravity);
+        assertEquals(Gravity.LEFT | Gravity.TOP, params.gravity);
     }
 
     @Test
@@ -478,7 +596,7 @@ public class UtilsTest extends TestCase {
         View closeView = Utils.createCloseView(activity, properties);
         FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) (closeView.getLayoutParams());
 
-        assertEquals(Gravity.END | Gravity.TOP, params.gravity);
+        assertEquals(Gravity.RIGHT | Gravity.TOP, params.gravity);
     }
 
     @Test
@@ -488,7 +606,17 @@ public class UtilsTest extends TestCase {
         View closeView = Utils.createCloseView(activity, null);
         FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) (closeView.getLayoutParams());
 
-        assertEquals(Gravity.END | Gravity.TOP, params.gravity);
+        assertEquals(Gravity.RIGHT | Gravity.TOP, params.gravity);
+    }
+
+    @Test
+    public void createSoundView_PositionsControlAtTopRight() {
+        Activity activity = Robolectric.buildActivity(Activity.class).get();
+
+        View soundView = Utils.createSoundView(activity);
+        FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) soundView.getLayoutParams();
+
+        assertEquals(Gravity.RIGHT | Gravity.TOP, params.gravity);
     }
 
     @Test

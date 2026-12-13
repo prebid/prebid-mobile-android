@@ -312,6 +312,12 @@ public class AdViewManager implements CreativeViewListener, TransactionManagerLi
         }
     }
 
+    public void trackVideoEvent(VideoAdEvent.Event event) {
+        if (currentCreative != null) {
+            currentCreative.trackVideoEvent(event);
+        }
+    }
+
     public long getMediaDuration() {
         return currentCreative != null ? currentCreative.getMediaDuration() : 0;
     }
@@ -378,9 +384,9 @@ public class AdViewManager implements CreativeViewListener, TransactionManagerLi
     private void handleVideoCreativeComplete(AbstractCreative creative) {
         Transaction transaction = transactionManager.getCurrentTransaction();
         boolean isBuiltInVideo = creative.isBuiltInVideo();
-        closeInterstitial();
 
         if (transactionManager.hasNextCreative() && adView != null) {
+            closeInterstitial();
 
             transactionManager.incrementCreativesCounter();
 

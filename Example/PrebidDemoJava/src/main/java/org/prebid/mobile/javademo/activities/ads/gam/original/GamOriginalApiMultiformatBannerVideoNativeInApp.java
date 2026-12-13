@@ -213,9 +213,9 @@ public class GamOriginalApiMultiformatBannerVideoNativeInApp extends BaseAdActiv
         cta.setDataType(NativeDataAsset.DATA_TYPE.CTATEXT);
         nativeAssets.add(cta);
 
+        // Image pixels only: in-app native ads (PrebidNativeAd) don't execute JS trackers.
         ArrayList<NativeEventTracker.EVENT_TRACKING_METHOD> methods = new ArrayList<>();
         methods.add(NativeEventTracker.EVENT_TRACKING_METHOD.IMAGE);
-        methods.add(NativeEventTracker.EVENT_TRACKING_METHOD.JS);
         NativeEventTracker tracker = new NativeEventTracker(NativeEventTracker.EVENT_TYPE.IMPRESSION, methods);
 
         NativeParameters nativeParameters = new NativeParameters(nativeAssets);

@@ -17,8 +17,6 @@
 package org.prebid.mobile.rendering.bidding.data.bid;
 
 
-import android.util.Base64;
-
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
@@ -45,6 +43,9 @@ public class Bid {
     // Bid price expressed as CPM although the actual transaction is
     // for a unit impression only.
     private double price;
+
+    // False when the bid JSON has no numeric price, so a missing price can be told apart from 0.
+    private boolean hasPrice;
 
     // Optional means of conveying ad markup in case the bid wins;
     // supersedes the win notice if markup is included in both.
@@ -162,6 +163,14 @@ public class Bid {
         return price;
     }
 
+    /**
+     * Whether the bid JSON had a numeric {@code price}. When it is {@code false},
+     * {@link #getPrice()} returns 0.
+     */
+    public boolean hasPrice() {
+        return hasPrice;
+    }
+
     public String getAdm() {
         return adm;
     }
@@ -265,6 +274,10 @@ public class Bid {
         return jsonString;
     }
 
+    public boolean hasSuccessfulServerCache() {
+        return getPrebid().getCache().hasSuccessfulServerCache();
+    }
+
     public MobileSdkPassThrough getMobileSdkPassThrough() {
         return mobileSdkPassThrough;
     }
@@ -287,7 +300,9 @@ public class Bid {
         bid.jsonString = jsonObject.toString();
         bid.id = jsonObject.optString("id", null);
         bid.impId = jsonObject.optString("impid", null);
-        bid.price = jsonObject.optDouble("price", 0);
+        double price = jsonObject.optDouble("price", Double.NaN);
+        bid.hasPrice = !Double.isNaN(price);
+        bid.price = bid.hasPrice ? price : 0;
         bid.adm = jsonObject.optString("adm", null);
         bid.crid = jsonObject.optString("crid", null);
         bid.width = jsonObject.optInt("w");
@@ -364,14 +379,7 @@ public class Bid {
     }
 
     private static void substituteMacros(Bid bid) {
-        Map<String, MacrosModel> macrosModelMap = new HashMap<>();
-
-        String priceText = String.valueOf(bid.getPrice());
-        String base64PriceText = Base64.encodeToString(priceText.getBytes(), Base64.NO_WRAP);
-
-        macrosModelMap.put(MacrosModel.MACROS_AUCTION_PRICE, new MacrosModel(priceText));
-        macrosModelMap.put(MacrosModel.MACROS_AUCTION_PRICE_BASE_64, new MacrosModel(base64PriceText));
-
+        Map<String, MacrosModel> macrosModelMap = MacrosResolutionHelper.auctionPriceMacros(String.valueOf(bid.getPrice()));
         bid.adm = MacrosResolutionHelper.resolveAuctionMacros(bid.adm, macrosModelMap);
         bid.nurl = MacrosResolutionHelper.resolveAuctionMacros(bid.nurl, macrosModelMap);
     }

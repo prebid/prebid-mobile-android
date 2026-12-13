@@ -28,16 +28,25 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 import org.prebid.mobile.rendering.bidding.events.EventsNotifier;
+import org.prebid.mobile.rendering.models.internal.MacrosModel;
 import org.prebid.mobile.rendering.utils.helpers.ExternalViewerUtils;
+import org.prebid.mobile.rendering.utils.helpers.MacrosResolutionHelper;
 
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Response native ad object for all assets.
  */
 public class PrebidNativeAd {
+
+    // OpenRTB Native 1.2, section 7.6 (event types) and 7.7 (tracking methods).
+    private static final int EVENT_IMPRESSION = 1;
+    private static final int EVENT_VIEWABLE_MRC50 = 2;
+    private static final int METHOD_IMAGE = 1;
 
     private static final String TAG = "PrebidNativeAd";
 
@@ -63,6 +72,13 @@ public class PrebidNativeAd {
     private String privacyUrl;
 
 
+    private static String resolveNativePrice(String url, String price, Map<String, MacrosModel> priceMacros) {
+        if (price == null) {
+            return url;
+        }
+        return MacrosResolutionHelper.resolveAuctionMacros(url, priceMacros).replace("{AUCTION_PRICE}", price);
+    }
+
     public static PrebidNativeAd create(String cacheId) {
         String content = CacheManager.get(cacheId);
         if (!TextUtils.isEmpty(content)) {
@@ -78,6 +94,8 @@ public class PrebidNativeAd {
                     nativeObj = adm;
                 }
 
+                String price = details.optString("price", null);
+                Map<String, MacrosModel> priceMacros = price == null ? null : MacrosResolutionHelper.auctionPriceMacros(price);
                 JSONArray asset = nativeObj.getJSONArray("assets");
                 final PrebidNativeAd ad = new PrebidNativeAd();
                 CacheManager.registerCacheExpiryListener(cacheId, new CacheExpireListenerImpl(ad));
@@ -128,9 +146,7 @@ public class PrebidNativeAd {
                     JSONObject link = nativeObj.getJSONObject("link");
                     if (link.has("url")) {
                         String url = link.getString("url");
-                        if (url.contains("{AUCTION_PRICE}") && details.has("price")) {
-                            url = url.replace("{AUCTION_PRICE}", details.getString("price"));
-                        }
+                        url = resolveNativePrice(url, price, priceMacros);
                         ad.setClickUrl(url);
                     }
 
@@ -140,31 +156,14 @@ public class PrebidNativeAd {
                             ad.click_trackers = new ArrayList<>();
                             for (int count = 0; count < clicktrackers.length(); count++) {
                                 String clickTrackerUrl = clicktrackers.getString(count);
-                                if (clickTrackerUrl.contains("{AUCTION_PRICE}") && details.has("price")) {
-                                    clickTrackerUrl = clickTrackerUrl.replace("{AUCTION_PRICE}", details.getString("price"));
-                                }
+                                clickTrackerUrl = resolveNativePrice(clickTrackerUrl, price, priceMacros);
                                 ad.click_trackers.add(clickTrackerUrl);
                             }
                         }
                     }
                 }
 
-                if (nativeObj.has("eventtrackers")) {
-                    JSONArray eventtrackers = nativeObj.getJSONArray("eventtrackers");
-                    if (eventtrackers.length() > 0) {
-                        ad.imp_trackers = new ArrayList<>();
-                        for (int count = 0; count < eventtrackers.length(); count++) {
-                            JSONObject eventtracker = eventtrackers.getJSONObject(count);
-                            if (eventtracker.has("url")) {
-                                String impUrl = eventtracker.getString("url");
-                                if (impUrl.contains("{AUCTION_PRICE}") && details.has("price")) {
-                                    impUrl = impUrl.replace("{AUCTION_PRICE}", details.getString("price"));
-                                }
-                                ad.imp_trackers.add(impUrl);
-                            }
-                        }
-                    }
-                }
+                ad.imp_trackers = parseImpressionTrackers(nativeObj, price);
 
                 if (nativeObj.has("privacy")) {
                     String url = nativeObj.getString("privacy");
@@ -177,6 +176,60 @@ public class PrebidNativeAd {
             }
         }
         return null;
+    }
+
+    /**
+     * Impression trackers this SDK can honour: image pixels for an impression (event 1) or a
+     * 50%-viewable impression (event 2, which is what {@link VisibilityDetector} measures:
+     * at least half the view on screen for {@link Util#NATIVE_AD_VISIBLE_PERIOD_MILLIS}),
+     * plus the legacy Native 1.1 {@code imptrackers} array.
+     * <p>
+     * Not fired: JavaScript trackers (method 2), which need a page to run in and would only
+     * be downloaded, never executed, if requested as a pixel; and events this SDK does not
+     * measure (100% viewable, video, custom), which would otherwise be reported as met at
+     * 50% visibility. A missing event or method is treated as an impression pixel, as before.
+     * The same URL sent in both {@code imptrackers} and {@code eventtrackers}, as Native 1.2
+     * recommends during migration, is fired once.
+     *
+     * @return the tracker URLs, or null if there are none.
+     */
+    @Nullable
+    static ArrayList<String> parseImpressionTrackers(@NonNull JSONObject nativeObj, @Nullable String price) {
+        Map<String, MacrosModel> priceMacros = price == null ? null : MacrosResolutionHelper.auctionPriceMacros(price);
+        LinkedHashSet<String> urls = new LinkedHashSet<>();
+
+        JSONArray eventTrackers = nativeObj.optJSONArray("eventtrackers");
+        if (eventTrackers != null) {
+            for (int i = 0; i < eventTrackers.length(); i++) {
+                JSONObject tracker = eventTrackers.optJSONObject(i);
+                if (tracker == null) {
+                    continue;
+                }
+                String url = tracker.optString("url", "");
+                int event = tracker.optInt("event", EVENT_IMPRESSION);
+                int method = tracker.optInt("method", METHOD_IMAGE);
+                if (url.isEmpty()) {
+                    continue;
+                }
+                if (method != METHOD_IMAGE || (event != EVENT_IMPRESSION && event != EVENT_VIEWABLE_MRC50)) {
+                    LogUtil.debug(TAG, "Skipping native event tracker (event " + event + ", method " + method + "): " + url);
+                    continue;
+                }
+                urls.add(resolveNativePrice(url, price, priceMacros));
+            }
+        }
+
+        JSONArray legacyImpTrackers = nativeObj.optJSONArray("imptrackers");
+        if (legacyImpTrackers != null) {
+            for (int i = 0; i < legacyImpTrackers.length(); i++) {
+                String url = legacyImpTrackers.optString(i, "");
+                if (!url.isEmpty()) {
+                    urls.add(resolveNativePrice(url, price, priceMacros));
+                }
+            }
+        }
+
+        return urls.isEmpty() ? null : new ArrayList<>(urls);
     }
 
     private static void parseEvents(
@@ -445,10 +498,8 @@ public class PrebidNativeAd {
         public void onCacheExpired() {
             LogUtil.error(TAG, "Cache expired");
             WeakReference<View> weakReference = ad.registeredView;
-            if (weakReference == null) return;
-
-            View view = weakReference.get();
-            if (view != null) return;
+            // Only a live registered view keeps the ad; never-registered ads expire too.
+            if (weakReference != null && weakReference.get() != null) return;
 
             if (ad.listener != null) {
                 ad.listener.onAdExpired();

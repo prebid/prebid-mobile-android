@@ -277,10 +277,21 @@ public class VideoView extends BaseAdView {
         if (enableVideoPlayerClick) {
             videoCreativeView.enableVideoPlayerClick();
         }
-        videoCreativeView.showVolumeControls();
-        addVideoControlObstruction(videoCreativeView.getVolumeControlView(), "Volume button");
+        if (isSoundButtonVisible()) {
+            videoCreativeView.showVolumeControls();
+            addVideoControlObstruction(videoCreativeView.getVolumeControlView(), "Volume button");
+        }
 
         addView(view);
+    }
+
+    /**
+     * The volume control is drawn unless the configuration the creative was loaded with hides it
+     * explicitly. A configuration that never set it keeps the control, the historical behavior
+     * of banner video.
+     */
+    private boolean isSoundButtonVisible() {
+        return adViewManager.getAdConfiguration().isSoundButtonVisible(true);
     }
 
     private void showEndCardCreative(View creativeView) {
@@ -379,6 +390,18 @@ public class VideoView extends BaseAdView {
 
     private void changeState(State undefined) {
         videoViewState = undefined;
+    }
+
+    /**
+     * True once playback has started and until it finishes, including while the video is paused.
+     * Callers use it to avoid tearing the creative down mid playback. Replaying through
+     * "watch again" moves the view back to {@link State#PLAYBACK_NOT_STARTED} and then to
+     * {@link State#PLAYING}, so a replay is covered as well.
+     */
+    public boolean isVideoPlaybackInProgress() {
+        return isInState(State.PLAYING)
+                || isInState(State.PAUSED_AUTO)
+                || isInState(State.PAUSED_BY_USER);
     }
 
     private boolean canPlay() {

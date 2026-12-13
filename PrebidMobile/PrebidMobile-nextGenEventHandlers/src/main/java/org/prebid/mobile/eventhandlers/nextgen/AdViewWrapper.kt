@@ -120,14 +120,13 @@ internal class AdViewWrapper private constructor(
         }
     }
 
-    fun loadAd(bid: Bid?) {
+    fun loadAd(
+        bid: Bid?,
+        requestConfiguration: NextGenAdRequestConfiguration? = null,
+    ) {
         try {
             val adRequestBuilder = BannerAdRequest.Builder(nextAdUnit, nextSizes)
-
-            bid?.let {
-                val targetingMap = HashMap(it.prebid.targeting)
-                Utils.handleCustomTargetingUpdate(adRequestBuilder, targetingMap)
-            }
+            Utils.configureAdRequest(adRequestBuilder, bid, requestConfiguration)
 
             adView.loadAd(adRequestBuilder.build(), this)
         } catch (throwable: Throwable) {
@@ -154,6 +153,20 @@ internal class AdViewWrapper private constructor(
 
     val view: View
         get() = adView
+
+    /**
+     * Size, in dp, of the loaded creative, or null before an ad loads or when the SDK does not
+     * report one. Special sizes such as fluid can have non positive dimensions; BannerView reports
+     * them as a creative of unknown size.
+     */
+    val adSize: AdSize?
+        get() = try {
+            val nextSize: NextSize? = ad?.getAdSize()
+            nextSize?.let { AdSize(it.width, it.height) }
+        } catch (throwable: Throwable) {
+            LogUtil.error(TAG, Log.getStackTraceString(throwable))
+            null
+        }
 
     private fun List<AdSize>.toNextAdSizes(): List<NextSize> {
         val list = mutableListOf<NextSize>()
