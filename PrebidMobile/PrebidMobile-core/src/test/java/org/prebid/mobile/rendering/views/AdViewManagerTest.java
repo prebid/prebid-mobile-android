@@ -23,7 +23,9 @@ import android.view.ViewGroup;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
+import org.mockito.AdditionalAnswers;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
 import org.mockito.invocation.InvocationOnMock;
@@ -32,6 +34,12 @@ import org.prebid.mobile.api.exceptions.AdException;
 import org.prebid.mobile.api.rendering.InterstitialView;
 import org.prebid.mobile.api.rendering.VideoView;
 import org.prebid.mobile.configuration.AdUnitConfiguration;
+import org.prebid.mobile.rendering.bidding.display.InterstitialController;
+import org.prebid.mobile.rendering.bidding.interfaces.InterstitialControllerListener;
+import org.prebid.mobile.rendering.interstitial.rewarded.RewardedClosingRules;
+import org.prebid.mobile.rendering.interstitial.rewarded.RewardedCompletionRules;
+import org.prebid.mobile.rendering.interstitial.rewarded.RewardedExt;
+import org.prebid.mobile.rendering.listeners.CreativeViewListener;
 import org.prebid.mobile.rendering.loading.CreativeFactory;
 import org.prebid.mobile.rendering.loading.Transaction;
 import org.prebid.mobile.rendering.loading.TransactionManager;
@@ -39,15 +47,18 @@ import org.prebid.mobile.rendering.models.AbstractCreative;
 import org.prebid.mobile.rendering.models.AdDetails;
 import org.prebid.mobile.rendering.models.HTMLCreative;
 import org.prebid.mobile.rendering.models.internal.InternalPlayerState;
-import org.prebid.mobile.rendering.session.manager.OmAdSessionManager;
 import org.prebid.mobile.rendering.networking.tracking.TrackingManager;
+import org.prebid.mobile.rendering.session.manager.OmAdSessionManager;
 import org.prebid.mobile.rendering.video.*;
+import org.prebid.mobile.rendering.views.base.BaseAdView;
 import org.prebid.mobile.rendering.views.interstitial.InterstitialManager;
+import org.prebid.mobile.rendering.views.interstitial.InterstitialVideo;
 import org.prebid.mobile.test.utils.WhiteBox;
 import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.annotation.Config;
 
+import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -316,6 +327,124 @@ public class AdViewManagerTest {
         assertFalse(transactionManager.hasNextCreative());
         verify(mockInterstitialManager, times(1)).displayAdViewInInterstitial(context, mockAdView);
         verify(mockAdViewListener, times(1)).adCompleted();
+    }
+
+    @Test
+    public void rewardedVideoWithAutoCloseCompletes_ClosesInterstitialAfterReportingCompletion() throws Exception {
+        WhiteBox.field(AdViewManager.class, "adConfiguration").set(adViewManager, rewardedConfig(RewardedClosingRules.Action.AUTO_CLOSE));
+        setVideoOnlyTransaction();
+
+        adViewManager.creativeDidComplete(mockVideoCreative);
+
+        InOrder inOrder = inOrder(mockAdViewListener, mockAdView);
+        inOrder.verify(mockAdViewListener).adCompleted();
+        inOrder.verify(mockAdView).closeInterstitialVideo();
+    }
+
+    @Test
+    public void rewardedVideoWithCloseButtonCompletes_DoesNotCloseInterstitial() throws Exception {
+        WhiteBox.field(AdViewManager.class, "adConfiguration").set(adViewManager, rewardedConfig(RewardedClosingRules.Action.CLOSE_BUTTON));
+        setVideoOnlyTransaction();
+
+        adViewManager.creativeDidComplete(mockVideoCreative);
+
+        verify(mockAdView, never()).closeInterstitialVideo();
+        verify(mockAdViewListener).adCompleted();
+    }
+
+    @Test
+    public void nonRewardedVideoWithAutoCloseRuleCompletes_DoesNotCloseInterstitial() throws Exception {
+        // The rewarded closing rules apply to rewarded ads only
+        AdUnitConfiguration config = rewardedConfig(RewardedClosingRules.Action.AUTO_CLOSE);
+        config.setRewarded(false);
+        WhiteBox.field(AdViewManager.class, "adConfiguration").set(adViewManager, config);
+        setVideoOnlyTransaction();
+
+        adViewManager.creativeDidComplete(mockVideoCreative);
+
+        verify(mockAdView, never()).closeInterstitialVideo();
+        verify(mockAdViewListener).adCompleted();
+    }
+
+    @Test
+    public void rewardedVideoReachesAutoCloseTime_ClosesTheAdOnceAndRewardsOnce() throws Exception {
+        // Real InterstitialController, InterstitialView, AdViewManager, video dialog and VideoCreative
+        Activity activity = Robolectric.buildActivity(Activity.class).create().start().resume().get();
+        InterstitialControllerListener mockControllerListener = mock(InterstitialControllerListener.class);
+        InterstitialController controller = new InterstitialController(activity, mockControllerListener);
+        InterstitialView interstitialView = (InterstitialView) WhiteBox.field(InterstitialController.class, "bidInterstitialView").get(controller);
+        AdViewManager realAdViewManager = (AdViewManager) WhiteBox.field(BaseAdView.class, "adViewManager").get(interstitialView);
+        InterstitialManager interstitialManager = (InterstitialManager) WhiteBox.field(BaseAdView.class, "interstitialManager").get(interstitialView);
+
+        // The ad units grant the reward through the reward listener of the configuration
+        AdUnitConfiguration config = rewardedConfig(RewardedClosingRules.Action.AUTO_CLOSE);
+        config.getRewardManager().setRewardListener(mockControllerListener::onUserEarnedReward);
+        WhiteBox.field(InterstitialController.class, "config").set(controller, config);
+        WhiteBox.field(AdViewManager.class, "adConfiguration").set(realAdViewManager, config);
+
+        VideoCreativeModel mockModel = mock(VideoCreativeModel.class);
+        when(mockModel.getAdConfiguration()).thenReturn(config);
+        VideoCreative videoCreative = new VideoCreative(activity, mockModel, mock(OmAdSessionManager.class), interstitialManager);
+        WhiteBox.field(VideoCreative.class, "videoCreativeView").set(videoCreative, mockVideoCreativeView);
+        File preloadedVideo = new File(activity.getFilesDir(), "autoclose-video.mp4");
+        assertTrue(preloadedVideo.createNewFile() || preloadedVideo.exists());
+        WhiteBox.field(VideoCreative.class, "preloadedVideoFilePath").set(videoCreative, preloadedVideo.getName());
+        videoCreative.setCreativeViewListener(realAdViewManager);
+        WhiteBox.field(AdViewManager.class, "currentCreative").set(realAdViewManager, videoCreative);
+
+        CreativeFactory mockVideoFactory = mock(CreativeFactory.class);
+        when(mockVideoFactory.getCreative()).thenReturn(videoCreative);
+        ArrayList<CreativeFactory> creativeFactories = new ArrayList<>();
+        creativeFactories.add(mockVideoFactory);
+        Transaction mockTransaction = mock(Transaction.class);
+        when(mockTransaction.getCreativeFactories()).thenReturn(creativeFactories);
+        TransactionManager transactionManager = (TransactionManager) WhiteBox.field(AdViewManager.class, "transactionManager").get(realAdViewManager);
+        ((List<Transaction>) WhiteBox.field(TransactionManager.class, "transactions").get(transactionManager)).add(mockTransaction);
+
+        interstitialView.showVideoAsInterstitial();
+        InterstitialVideo videoDialog = (InterstitialVideo) WhiteBox.field(InterstitialView.class, "interstitialVideo").get(interstitialView);
+        assertTrue(videoDialog.isShowing());
+        // Counts the completion reports while passing them on. Set after the dialog is shown, as
+        // AdViewManager.show() sets itself as the creative's listener.
+        CreativeViewListener countingListener = mock(CreativeViewListener.class, AdditionalAnswers.delegatesTo(realAdViewManager));
+        videoCreative.setCreativeViewListener(countingListener);
+
+        // AdViewProgressUpdateTask grants the reward, and at the autoclose time ExoPlayerView.forceStop()
+        // destroys the player and reports the end of the video
+        config.getRewardManager().notifyRewardListener();
+        videoCreative.onDisplayCompleted();
+
+        assertFalse(videoDialog.isShowing());
+        verify(mockControllerListener, times(1)).onInterstitialClosed();
+        verify(mockControllerListener, times(1)).onUserEarnedReward();
+        verify(mockControllerListener, never()).onInterstitialFailedToLoad(any());
+        // Closing the dialog calls back VideoCreative.onVideoInterstitialClosed(), which must not report it again
+        verify(countingListener, times(1)).creativeDidComplete(videoCreative);
+    }
+
+    private static AdUnitConfiguration rewardedConfig(RewardedClosingRules.Action closingAction) {
+        AdUnitConfiguration config = new AdUnitConfiguration();
+        config.setRewarded(true);
+        config.getRewardManager().setRewardedExt(new RewardedExt(
+                null,
+                new RewardedCompletionRules(),
+                new RewardedClosingRules(3, closingAction)
+        ));
+        return config;
+    }
+
+    private void setVideoOnlyTransaction() throws IllegalAccessException {
+        when(mockVideoCreative.isVideo()).thenReturn(true);
+        ArrayList<CreativeFactory> creativeFactories = new ArrayList<>();
+        creativeFactories.add(mock(CreativeFactory.class));
+        Transaction mockTransaction = mock(Transaction.class);
+        when(mockTransaction.getCreativeFactories()).thenReturn(creativeFactories);
+        TransactionManager mockTransactionManager = mock(TransactionManager.class);
+        when(mockTransactionManager.getCurrentTransaction()).thenReturn(mockTransaction);
+        when(mockTransactionManager.hasNextCreative()).thenReturn(false);
+
+        WhiteBox.field(AdViewManager.class, "transactionManager").set(adViewManager, mockTransactionManager);
+        WhiteBox.field(AdViewManager.class, "adView").set(adViewManager, mockAdView);
     }
 
     @Test
