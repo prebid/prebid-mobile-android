@@ -19,6 +19,7 @@ package org.prebid.mobile.rendering.video;
 import android.app.Activity;
 import android.content.Context;
 import android.net.Uri;
+import android.view.SurfaceView;
 import androidx.media3.common.Player;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.source.MediaSource;
@@ -165,7 +166,7 @@ public class ExoPlayerViewTest {
         verify(mockAdViewProgressUpdateTask).cancel(true);
         verify(exoPlayerView, times(1)).destroy();
         verify(mockExoPlayer).removeListener(any(Player.Listener.class));
-        verify(exoPlayerView).setPlayer(null);
+        verify(mockExoPlayer).clearVideoSurfaceView(any(SurfaceView.class));
         verify(mockExoPlayer).release();
     }
 

@@ -36,7 +36,6 @@ dependencies {
     implementation libs.google.play.services.base
     implementation libs.google.play.services.ads.identifier
     implementation libs.media3.exoplayer
-    implementation libs.media3.ui
 
     implementation libs.androidx.localbroadcastmanager
 
