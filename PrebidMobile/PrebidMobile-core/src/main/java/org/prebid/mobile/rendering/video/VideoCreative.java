@@ -57,6 +57,13 @@ public class VideoCreative extends VideoCreativeProtocol
 
     private String preloadedVideoFilePath;
 
+    /**
+     * Set once the creative has reported its completion to the creative view listener.
+     * The SDK closes the video interstitial itself to show the end card, and that close
+     * must not report the completion a second time.
+     */
+    private boolean completionReported;
+
     public VideoCreative(Context context,
                          @NonNull
                              VideoCreativeModel model, OmAdSessionManager omAdSessionManager, InterstitialManager interstitialManager)
@@ -111,6 +118,7 @@ public class VideoCreative extends VideoCreativeProtocol
         LogUtil.debug(TAG, "Track 'skip' event");
         model.trackVideoEvent(VideoAdEvent.Event.AD_SKIP);
         // Send it to AdView
+        completionReported = true;
         getCreativeViewListener().creativeDidComplete(this);
     }
 
@@ -295,7 +303,12 @@ public class VideoCreative extends VideoCreativeProtocol
         if (videoCreativeView != null) {
             videoCreativeView.destroy();
         }
+        if (completionReported) {
+            LogUtil.debug(TAG, "Video interstitial closed after the completion was reported, not reporting it again");
+            return;
+        }
         if (getCreativeViewListener() != null) {
+            completionReported = true;
             getCreativeViewListener().creativeDidComplete(this);
         }
     }
@@ -391,6 +404,7 @@ public class VideoCreative extends VideoCreativeProtocol
         }
 
         // Send it to AdView
+        completionReported = true;
         getCreativeViewListener().creativeDidComplete(this);
     }
 
