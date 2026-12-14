@@ -299,6 +299,29 @@ public class VideoCreativeTest {
     }
 
     @Test
+    public void whenOnVideoInterstitialClosedAfterComplete_DestroyCreativeViewAndDoNotReportCompletionAgain() {
+        CreativeViewListener mockListener = mock(CreativeViewListener.class);
+        videoCreative.setCreativeViewListener(mockListener);
+
+        videoCreative.complete();
+        videoCreative.onVideoInterstitialClosed();
+
+        verify(mockVideoCreativeView).destroy();
+        verify(mockListener, times(1)).creativeDidComplete(videoCreative);
+    }
+
+    @Test
+    public void whenOnVideoInterstitialClosedTwice_ReportCompletionOnce() {
+        CreativeViewListener mockListener = mock(CreativeViewListener.class);
+        videoCreative.setCreativeViewListener(mockListener);
+
+        videoCreative.onVideoInterstitialClosed();
+        videoCreative.onVideoInterstitialClosed();
+
+        verify(mockListener, times(1)).creativeDidComplete(videoCreative);
+    }
+
+    @Test
     public void whenAdConfigurationMuted_MuteCreative() throws AdException {
         VideoCreativeModel mockModel = mock(VideoCreativeModel.class);
         VideoCreative videoCreative = spy(new VideoCreative(

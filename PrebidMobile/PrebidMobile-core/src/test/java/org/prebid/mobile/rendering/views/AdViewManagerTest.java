@@ -39,6 +39,7 @@ import org.prebid.mobile.rendering.models.AbstractCreative;
 import org.prebid.mobile.rendering.models.AdDetails;
 import org.prebid.mobile.rendering.models.HTMLCreative;
 import org.prebid.mobile.rendering.models.internal.InternalPlayerState;
+import org.prebid.mobile.rendering.session.manager.OmAdSessionManager;
 import org.prebid.mobile.rendering.networking.tracking.TrackingManager;
 import org.prebid.mobile.rendering.video.*;
 import org.prebid.mobile.rendering.views.interstitial.InterstitialManager;
@@ -49,6 +50,7 @@ import org.robolectric.annotation.Config;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.junit.Assert.*;
 import static org.mockito.Mockito.*;
@@ -271,6 +273,49 @@ public class AdViewManagerTest {
         verify(mockInterstitialManager).setInterstitialDisplayDelegate(mockEndCardCreative);
         verify(mockInterstitialManager).displayAdViewInInterstitial(context, mockAdView);
         verify(mockAdViewListener).adCompleted();
+    }
+
+    @Test
+    public void videoWithEndCardCompletes_closingVideoInterstitialDoesNotAdvancePastEndCard() throws Exception {
+        // Real VideoCreative and TransactionManager: closing the video interstitial calls back
+        // VideoCreative.onVideoInterstitialClosed(), as InterstitialVideo.close() does at runtime.
+        AdUnitConfiguration config = new AdUnitConfiguration();
+        VideoCreativeModel mockModel = mock(VideoCreativeModel.class);
+        when(mockModel.getAdConfiguration()).thenReturn(config);
+        VideoCreative videoCreative = new VideoCreative(context, mockModel, mock(OmAdSessionManager.class), mockInterstitialManager);
+        WhiteBox.field(VideoCreative.class, "videoCreativeView").set(videoCreative, mockVideoCreativeView);
+        videoCreative.setCreativeViewListener(adViewManager);
+
+        HTMLCreative mockEndCardCreative = mock(HTMLCreative.class);
+        CreativeFactory mockVideoFactory = mock(CreativeFactory.class);
+        when(mockVideoFactory.getCreative()).thenReturn(videoCreative);
+        CreativeFactory mockEndCardFactory = mock(CreativeFactory.class);
+        when(mockEndCardFactory.getCreative()).thenReturn(mockEndCardCreative);
+        ArrayList<CreativeFactory> creativeFactories = new ArrayList<>();
+        creativeFactories.add(mockVideoFactory);
+        creativeFactories.add(mockEndCardFactory);
+        Transaction mockTransaction = mock(Transaction.class);
+        when(mockTransaction.getCreativeFactories()).thenReturn(creativeFactories);
+
+        TransactionManager transactionManager = new TransactionManager(context, adViewManager, mockInterstitialManager);
+        ((List<Transaction>) WhiteBox.field(TransactionManager.class, "transactions").get(transactionManager)).add(mockTransaction);
+        WhiteBox.field(AdViewManager.class, "transactionManager").set(adViewManager, transactionManager);
+
+        // Like InterstitialView.closeInterstitialVideo(): only a showing dialog is closed, once.
+        AtomicBoolean videoInterstitialShowing = new AtomicBoolean(true);
+        doAnswer(invocation -> {
+            if (videoInterstitialShowing.getAndSet(false)) {
+                videoCreative.onVideoInterstitialClosed();
+            }
+            return null;
+        }).when(mockAdView).closeInterstitialVideo();
+
+        videoCreative.onDisplayCompleted(); // ExoPlayer reached STATE_ENDED
+
+        assertSame(mockEndCardCreative, transactionManager.getCurrentCreative());
+        assertFalse(transactionManager.hasNextCreative());
+        verify(mockInterstitialManager, times(1)).displayAdViewInInterstitial(context, mockAdView);
+        verify(mockAdViewListener, times(1)).adCompleted();
     }
 
     @Test
