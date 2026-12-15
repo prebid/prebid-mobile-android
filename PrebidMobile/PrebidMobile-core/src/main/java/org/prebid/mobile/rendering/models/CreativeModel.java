@@ -135,13 +135,18 @@ public class CreativeModel {
     }
 
     private void handleOmTracking(TrackingEvent.Events event) {
-        //checking if this click is made on the end card so that we could track it in the scope
-        //of OM video session
-        if (hasEndCard && event == TrackingEvent.Events.CLICK) {
-            omEventTracker.trackOmVideoAdEvent(VideoAdEvent.Event.AD_CLICK);
-        } else {
-            omEventTracker.trackOmHtmlAdEvent(event);
+        if (hasEndCard) {
+            // The end card of a video shares the OM session of the video. A click on it is tracked in the scope of
+            // that session. Its impression and loaded events, the only ones an HTML ad sends to OM, are not: the
+            // video has already sent them, and OM accepts each of them once per session ("Impression event can only
+            // be sent once").
+            if (event == TrackingEvent.Events.CLICK) {
+                omEventTracker.trackOmVideoAdEvent(VideoAdEvent.Event.AD_CLICK);
+            }
+            return;
         }
+
+        omEventTracker.trackOmHtmlAdEvent(event);
     }
 
     public AdUnitConfiguration getAdConfiguration() {

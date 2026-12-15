@@ -132,6 +132,17 @@ public class InterstitialManager implements InterstitialManagerInterface {
 
         viewStack.clear();
 
+        if (interstitialDialog != null) {
+            // The ad unit is destroyed while its ad is shown. The ad goes with it, like an expanded MRAID ad above,
+            // and so do its reward timer and scheduled close button: they would fire on a destroyed ad later.
+            try {
+                interstitialDialog.cleanup();
+            } catch (Exception e) {
+                LogUtil.error(TAG, "Can't dismiss the interstitial of a destroyed ad: " + Log.getStackTraceString(e));
+            }
+            interstitialDialog = null;
+        }
+
         interstitialDisplayDelegate = null;
     }
 

@@ -24,6 +24,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -166,6 +167,50 @@ public class AdViewProgressUpdateTaskTest {
         verify(mockVideoCreative).onEvent(VideoAdEvent.Event.AD_THIRDQUARTILE);
     }
 
+
+    // R9 in #1090: the VAST duration and the autoclose time can be reached in the same position check, and each
+    // stopped the video.
+    @Test
+    public void vastDurationAndAutoCloseTimeReachedTogether_StopTheVideoOnce() throws Exception {
+        VideoCreativeView mockVideoCreativeView = mock(VideoCreativeView.class);
+        VideoPlayerView mockPlayer = mock(VideoPlayerView.class);
+        when(mockVideoCreativeView.getVideoPlayerView()).thenReturn(mockPlayer);
+        when(mockPlayer.getCurrentPosition()).thenReturn(10_000L);
+        adViewProgressTask.setVastTagDuration(10_000);
+        WhiteBox.field(AdViewProgressUpdateTask.class, "autoCloseTime").set(adViewProgressTask, 5_000);
+
+        adViewProgressTask.updatePosition(mockVideoCreativeView);
+
+        verify(mockPlayer, times(1)).forceStop();
+    }
+
+    @Test
+    public void positionCheckAfterTheTaskWasKilled_DoesNotStopTheVideo() {
+        VideoCreativeView mockVideoCreativeView = mock(VideoCreativeView.class);
+        VideoPlayerView mockPlayer = mock(VideoPlayerView.class);
+        when(mockVideoCreativeView.getVideoPlayerView()).thenReturn(mockPlayer);
+        when(mockPlayer.getCurrentPosition()).thenReturn(10_000L);
+        adViewProgressTask.setVastTagDuration(10_000);
+
+        adViewProgressTask.cancel(true);
+        adViewProgressTask.updatePosition(mockVideoCreativeView);
+
+        verify(mockPlayer, never()).forceStop();
+    }
+
+    @Test
+    public void positionBeforeTheVastDuration_DoesNotStopTheVideo() {
+        VideoCreativeView mockVideoCreativeView = mock(VideoCreativeView.class);
+        VideoPlayerView mockPlayer = mock(VideoPlayerView.class);
+        when(mockVideoCreativeView.getVideoPlayerView()).thenReturn(mockPlayer);
+        when(mockPlayer.getCurrentPosition()).thenReturn(4_000L);
+        adViewProgressTask.setVastTagDuration(10_000);
+
+        adViewProgressTask.updatePosition(mockVideoCreativeView);
+
+        verify(mockPlayer, never()).forceStop();
+        assertEquals(4_000L, adViewProgressTask.getCurrentPosition());
+    }
 
     @Test
     public void getVideoLengthPercentageForReward_notRewarded() {
