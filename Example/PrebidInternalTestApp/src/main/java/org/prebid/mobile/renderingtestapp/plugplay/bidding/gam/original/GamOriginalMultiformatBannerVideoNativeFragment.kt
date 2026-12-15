@@ -52,7 +52,7 @@ open class GamOriginalMultiformatBannerVideoNativeFragment : AdFragment() {
 
     companion object {
         const val AD_UNIT_ID = "/21808260008/prebid-demo-multiformat"
-        const val CONFIG_ID_BANNER = "prebid-demo-banner-320-50"
+        const val CONFIG_ID_BANNER = "prebid-demo-banner-300-250"
         const val CONFIG_ID_NATIVE = "prebid-demo-banner-native-styles"
         const val CONFIG_ID_VIDEO = "prebid-demo-video-outstream-original-api"
         const val CUSTOM_FORMAT_ID = "12304464"
@@ -133,7 +133,10 @@ open class GamOriginalMultiformatBannerVideoNativeFragment : AdFragment() {
 
 
     private fun createBannerParameters(): BannerParameters {
-        return BannerParameters()
+        // Without sizes Prebid Server rejects the whole request ("banner has no sizes") unless the stored imp has them
+        return BannerParameters().apply {
+            adSizes = setOf(org.prebid.mobile.AdSize(300, 250))
+        }
     }
 
     private fun createVideoParameters(): VideoParameters {
@@ -266,6 +269,8 @@ open class GamOriginalMultiformatBannerVideoNativeFragment : AdFragment() {
     }
 
     private fun initButtons() {
+        // Params outlive the screen: start again with every format, as the toggles show
+        params.forEach { it.activated = true }
         binding.btnLoad.isEnabled = true
         binding.btnLoad.setOnClickListener {
             binding.viewContainer.removeAllViews()

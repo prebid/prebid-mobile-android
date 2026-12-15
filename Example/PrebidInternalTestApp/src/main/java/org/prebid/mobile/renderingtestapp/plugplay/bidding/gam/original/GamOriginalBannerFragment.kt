@@ -19,6 +19,7 @@ package org.prebid.mobile.renderingtestapp.plugplay.bidding.gam.original
 import android.os.Bundle
 import android.util.Log
 import android.view.View
+import android.view.ViewGroup
 import com.google.android.gms.ads.AdListener
 import com.google.android.gms.ads.AdSize
 import com.google.android.gms.ads.LoadAdError
@@ -103,15 +104,20 @@ open class GamOriginalBannerFragment : AdFragment() {
         this.adView = adView
         binding.viewContainer.addView(adView)
 
-        adUnit = createAdUnit()
-        adUnit?.setAutoRefreshInterval(refreshDelay)
-
         return adView
     }
 
     override fun loadAd() {
+        // Every fetchDemand() call on an ad unit starts an auto-refresh loop of its own and leaves the earlier ones
+        // running, so each tap on Load added one that refreshed even after the screen was closed. A new ad unit per
+        // load keeps a single loop, and onDestroyView() stops it.
+        adUnit?.destroy()
+        val adUnit = createAdUnit()
+        adUnit.setAutoRefreshInterval(refreshDelay)
+        this.adUnit = adUnit
+
         val request = AdManagerAdRequest.Builder().build()
-        adUnit?.fetchDemand(request) {
+        adUnit.fetchDemand(request) {
             adView?.loadAd(request)
         }
     }
@@ -122,8 +128,17 @@ open class GamOriginalBannerFragment : AdFragment() {
 
     override fun onDestroyView() {
         super.onDestroyView()
-        adView?.destroy()
+        destroyAd()
+    }
+
+    private fun destroyAd() {
+        adView?.let {
+            (it.parent as? ViewGroup)?.removeView(it)
+            it.destroy()
+        }
+        adView = null
         adUnit?.destroy()
+        adUnit = null
     }
 
     protected class Events(parentView: View) : BaseEvents(parentView) {

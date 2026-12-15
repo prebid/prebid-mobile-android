@@ -25,6 +25,8 @@ import com.google.android.gms.ads.admanager.AdManagerInterstitialAd
 import com.google.android.gms.ads.admanager.AdManagerInterstitialAdLoadCallback
 import org.prebid.mobile.AdUnit
 import org.prebid.mobile.InterstitialAdUnit
+import org.prebid.mobile.Signals
+import org.prebid.mobile.VideoParameters
 import org.prebid.mobile.api.data.AdUnitFormat
 import org.prebid.mobile.renderingtestapp.R
 import org.prebid.mobile.renderingtestapp.plugplay.bidding.base.BaseBidInterstitialFragment
@@ -46,6 +48,14 @@ open class GamOriginalInterstitialFragment : BaseBidInterstitialFragment() {
         }
         return InterstitialAdUnit(configId, formats).apply {
             this.setMinSizePercentage(30, 30)
+            if (adUnitFormat == AdUnitFormat.VIDEO) {
+                // The Original API sends only the video parameters the app sets, and OpenRTB requires mimes
+                videoParameters = VideoParameters(listOf("video/mp4")).apply {
+                    protocols = listOf(Signals.Protocols.VAST_2_0)
+                    playbackMethod = listOf(Signals.PlaybackMethod.AutoPlaySoundOff)
+                    plcmt = Signals.Plcmt.Interstitial
+                }
+            }
         }
     }
 
@@ -73,11 +83,21 @@ open class GamOriginalInterstitialFragment : BaseBidInterstitialFragment() {
             adUnit?.setAutoRefreshInterval(refreshDelay)
         }
         adUnit?.fetchDemand(request) {
+            // The screen was closed during the auction.
+            if (view == null) return@fetchDemand
             val adLoadCallback = object : AdManagerInterstitialAdLoadCallback() {
                 override fun onAdLoaded(adManagerInterstitialAd: AdManagerInterstitialAd) {
+                    if (view == null) return
                     super.onAdLoaded(adManagerInterstitialAd)
                     Log.d(TAG, "onAdLoaded() called")
                     events.loaded(true)
+                    adManagerInterstitialAd.fullScreenContentCallback = createGamFullScreenContentCallback(
+                        TAG,
+                        onDisplayed = { events.displayed(true) },
+                        onClosed = { events.closed(true) },
+                        onClicked = { events.clicked(true) },
+                        onFailedToShow = { events.failed(true) }
+                    )
                     displayAdCallback = {
                         adManagerInterstitialAd.show(requireActivity())
                     }
@@ -86,6 +106,7 @@ open class GamOriginalInterstitialFragment : BaseBidInterstitialFragment() {
                 }
 
                 override fun onAdFailedToLoad(loadAdError: LoadAdError) {
+                    if (view == null) return
                     super.onAdFailedToLoad(loadAdError)
                     Log.d(TAG, "onAdFailed() called with: exception = [$loadAdError]")
                     events.failed(true)
@@ -115,6 +136,14 @@ open class GamOriginalInterstitialFragment : BaseBidInterstitialFragment() {
                 displayAdCallback?.invoke()
             }
         }
+    }
+
+    override fun onDestroyView() {
+        super.onDestroyView()
+        // Stops the auto-refresh of the ad unit and drops the ad of a closed screen.
+        adUnit?.destroy()
+        adUnit = null
+        displayAdCallback = null
     }
 
 }

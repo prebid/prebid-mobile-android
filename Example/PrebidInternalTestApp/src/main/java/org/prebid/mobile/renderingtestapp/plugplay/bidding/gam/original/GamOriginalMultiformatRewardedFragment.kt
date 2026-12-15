@@ -17,6 +17,7 @@
 package org.prebid.mobile.renderingtestapp.plugplay.bidding.gam.original
 
 import android.os.Bundle
+import android.util.Log
 import android.view.View
 import com.google.android.gms.ads.LoadAdError
 import com.google.android.gms.ads.admanager.AdManagerAdRequest
@@ -32,6 +33,10 @@ import org.prebid.mobile.renderingtestapp.R
 import org.prebid.mobile.renderingtestapp.plugplay.bidding.base.BaseBidInterstitialFragment
 
 open class GamOriginalMultiformatRewardedFragment : BaseBidInterstitialFragment() {
+
+    companion object {
+        private const val TAG = "GamOriginalMultiformatRewarded"
+    }
 
     private var prebidAdUnit: PrebidAdUnit? = null
     private var displayAdCallback: (() -> Unit)? = null
@@ -58,6 +63,8 @@ open class GamOriginalMultiformatRewardedFragment : BaseBidInterstitialFragment(
 
         val gamRequest = AdManagerAdRequest.Builder().build()
         prebidAdUnit?.fetchDemand(gamRequest, createPrebidRequest()) {
+            // The screen was closed during the auction.
+            if (view == null) return@fetchDemand
             RewardedAd.load(
                 requireContext(),
                 adUnitId,
@@ -98,21 +105,39 @@ open class GamOriginalMultiformatRewardedFragment : BaseBidInterstitialFragment(
     private fun createAdLoadCallback(): RewardedAdLoadCallback {
         return object : RewardedAdLoadCallback() {
             override fun onAdLoaded(ad: RewardedAd) {
+                if (view == null) return
                 super.onAdLoaded(ad)
                 events.loaded(true)
+                ad.fullScreenContentCallback = createGamFullScreenContentCallback(
+                    TAG,
+                    onDisplayed = { events.displayed(true) },
+                    onClosed = { events.closed(true) },
+                    onClicked = { events.clicked(true) },
+                    onFailedToShow = { events.failed(true) }
+                )
                 displayAdCallback = {
-                    ad.show(requireActivity()) {}
+                    // This screen has no reward counter
+                    ad.show(requireActivity()) { reward -> Log.d(TAG, "User earned the reward: ${reward.amount} ${reward.type}") }
                 }
                 binding.btnLoad.setText(R.string.text_show)
                 binding.btnLoad.isEnabled = true
             }
 
             override fun onAdFailedToLoad(p0: LoadAdError) {
+                if (view == null) return
                 super.onAdFailedToLoad(p0)
                 events.failed(true)
                 binding.btnLoad.isEnabled = true
             }
         }
+    }
+
+    override fun onDestroyView() {
+        super.onDestroyView()
+        // Stops the auto-refresh of the ad unit and drops the ad of a closed screen.
+        prebidAdUnit?.destroy()
+        prebidAdUnit = null
+        displayAdCallback = null
     }
 
 }
