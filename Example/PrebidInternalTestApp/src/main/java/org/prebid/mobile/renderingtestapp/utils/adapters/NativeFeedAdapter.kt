@@ -31,7 +31,7 @@ import org.prebid.mobile.ResultCode
 import org.prebid.mobile.api.mediation.MediationNativeAdUnit
 import org.prebid.mobile.rendering.utils.ntv.NativeAdProvider
 import org.prebid.mobile.renderingtestapp.R
-import org.prebid.mobile.renderingtestapp.utils.loadImage
+import org.prebid.mobile.renderingtestapp.utils.loadImageIfAny
 
 class NativeFeedAdapter(
     context: Context,
@@ -72,7 +72,7 @@ class NativeFeedAdapter(
         nativeAdLayout?.let {
             nativeAd.registerView(
                 it,
-                listOf(
+                listOfNotNull<View>(
                     it.findViewById(R.id.tvNativeTitle),
                     it.findViewById(R.id.tvNativeBody),
                     it.findViewById(R.id.tvNativeBrand),
@@ -88,8 +88,8 @@ class NativeFeedAdapter(
             it.findViewById<TextView>(R.id.tvNativeBrand)?.text = nativeAd.sponsoredBy
             it.findViewById<Button>(R.id.btnNativeAction)?.text = nativeAd.callToAction
 
-            loadImage(it.findViewById(R.id.ivNativeMain), nativeAd.imageUrl)
-            loadImage(it.findViewById(R.id.ivNativeIcon), nativeAd.iconUrl)
+            loadImageIfAny(it.findViewById(R.id.ivNativeMain), nativeAd.imageUrl)
+            loadImageIfAny(it.findViewById(R.id.ivNativeIcon), nativeAd.iconUrl)
         }
     }
 

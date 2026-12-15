@@ -30,3 +30,10 @@ fun loadImage(view: ImageView, url: String) {
             .load(url)
             .into(view)
 }
+
+/** For a layout that may not have the view, or an ad that may not have the image. */
+fun loadImageIfAny(view: ImageView?, url: String?) {
+    if (view != null && !url.isNullOrBlank()) {
+        loadImage(view, url)
+    }
+}
