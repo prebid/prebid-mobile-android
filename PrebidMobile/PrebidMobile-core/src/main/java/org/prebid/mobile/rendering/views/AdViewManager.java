@@ -28,6 +28,7 @@ import org.prebid.mobile.api.rendering.InterstitialView;
 import org.prebid.mobile.configuration.AdUnitConfiguration;
 import org.prebid.mobile.core.R;
 import org.prebid.mobile.rendering.bidding.data.bid.BidResponse;
+import org.prebid.mobile.rendering.interstitial.rewarded.RewardedClosingRules;
 import org.prebid.mobile.rendering.listeners.CreativeViewListener;
 import org.prebid.mobile.rendering.loading.CreativeFactory;
 import org.prebid.mobile.rendering.loading.Transaction;
@@ -160,6 +161,7 @@ public class AdViewManager implements CreativeViewListener, TransactionManagerLi
         // NOTE: This is currently hard-wired to work for video + end card only
         //       To truly support continuous ads in a queue, there would need to be significant changes
         //       in the display layer logic
+        boolean closeAfterVideo = creative.isVideo() && isRewardedVideoAutoClose();
         if (creative.isVideo()) {
             handleVideoCreativeComplete(creative);
         }
@@ -174,6 +176,11 @@ public class AdViewManager implements CreativeViewListener, TransactionManagerLi
         // If banner refresh enabled and another ad is available, show that ad
         if (isAutoDisplayOnLoad() && transactionManager.hasTransaction()) {
             show();
+        }
+
+        // Last, as the close reports onAdClosed and the publisher may destroy the ad from it
+        if (closeAfterVideo) {
+            closeInterstitial();
         }
     }
 
@@ -400,6 +407,21 @@ public class AdViewManager implements CreativeViewListener, TransactionManagerLi
             }
         }
         adViewListener.videoCreativePlaybackFinished();
+    }
+
+    /**
+     * Whether the ad closes itself when its video ends. Only a rewarded video without an end card does,
+     * when the closing action of the bid (rwdd.close.action) is autoclose, like on iOS. At the autoclose time
+     * {@link org.prebid.mobile.rendering.video.AdViewProgressUpdateTask} stops the video, which ends it.
+     * Any other video interstitial stays open with its close button when the video ends, and a video
+     * with an end card closes to show the end card.
+     */
+    private boolean isRewardedVideoAutoClose() {
+        if (!adConfiguration.isRewarded() || adConfiguration.getHasEndCard()) {
+            return false;
+        }
+        RewardedClosingRules closingRules = adConfiguration.getRewardManager().getRewardedExt().getClosingRules();
+        return closingRules.getAction() == RewardedClosingRules.Action.AUTO_CLOSE;
     }
 
     private void handleCreativeDisplay() {
