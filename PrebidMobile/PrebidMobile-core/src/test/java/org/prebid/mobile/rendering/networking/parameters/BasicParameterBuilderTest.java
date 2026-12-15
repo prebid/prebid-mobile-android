@@ -47,11 +47,14 @@ import org.junit.runner.RunWith;
 import org.prebid.mobile.AdSize;
 import org.prebid.mobile.BannerAdUnit;
 import org.prebid.mobile.BannerParameters;
+import org.prebid.mobile.InterstitialAdUnit;
+import org.prebid.mobile.LogUtil;
 import org.prebid.mobile.EidsPlacement;
 import org.prebid.mobile.api.eid.ExtendedId;
 import org.prebid.mobile.ExternalUserId;
 import org.prebid.mobile.NativeTitleAsset;
 import org.prebid.mobile.PrebidMobile;
+import org.prebid.mobile.RewardedVideoAdUnit;
 import org.prebid.mobile.Signals;
 import org.prebid.mobile.TargetingParams;
 import org.prebid.mobile.VideoParameters;
@@ -82,6 +85,7 @@ import org.prebid.mobile.rendering.session.manager.OmAdSessionManager;
 import org.prebid.mobile.rendering.utils.helpers.Utils;
 import org.prebid.mobile.rendering.video.vast.Ad;
 import org.prebid.mobile.testutils.FakePrebidMobilePluginRenderer;
+import org.prebid.mobile.testutils.RecordingLogger;
 import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.annotation.Config;
@@ -1719,6 +1723,87 @@ public class BasicParameterBuilderTest {
 
 
     @Test
+    public void instlParameter_fullScreenWithoutDisplayFormat() {
+        AdUnitConfiguration config = new AdUnitConfiguration();
+        config.setAdFormats(EnumSet.of(AdFormat.VAST));
+        config.setFullScreen(true);
+
+        Imp imp = getActualRequest(config).getImp().get(0);
+
+        assertEquals(Integer.valueOf(1), imp.instl);
+        assertNull(imp.banner);
+        assertEquals(Integer.valueOf(Signals.Plcmt.Interstitial.getValue()), imp.video.plcmt);
+        assertEquals(Integer.valueOf(VIDEO_INTERSTITIAL_PLAYBACK_END), imp.video.playbackend);
+    }
+
+    @Test
+    public void originalVideoOnlyFullScreenAdUnits_requestOnlyAnInterstitialVideo() throws JSONException {
+        List<AdUnitConfiguration> configs = Arrays.asList(
+                new InterstitialAdUnit("configId", EnumSet.of(AdUnitFormat.VIDEO)).getConfiguration(),
+                new RewardedVideoAdUnit("configId").getConfiguration()
+        );
+        for (AdUnitConfiguration config : configs) {
+            BidRequest bidRequest = getActualRequest(config);
+            Imp imp = bidRequest.getImp().get(0);
+
+            assertNull("A video-only ad unit requests no banner", imp.banner);
+            assertNotNull(imp.video);
+            assertEquals(Integer.valueOf(1), imp.instl);
+            JSONObject targeting = bidRequest.getExt().getJsonObject().getJSONObject("prebid").getJSONObject("targeting");
+            assertFalse("One format: no includeformat", targeting.has("includeformat"));
+        }
+    }
+
+    @Test
+    public void originalMultiformatInterstitialAdUnit_requestsBothFormatsAsInterstitial() throws JSONException {
+        AdUnitConfiguration config = new InterstitialAdUnit(
+                "configId",
+                EnumSet.of(AdUnitFormat.BANNER, AdUnitFormat.VIDEO)
+        ).getConfiguration();
+
+        BidRequest bidRequest = getActualRequest(config);
+        Imp imp = bidRequest.getImp().get(0);
+
+        assertNotNull(imp.banner);
+        assertNotNull(imp.video);
+        assertEquals(Integer.valueOf(1), imp.instl);
+        JSONObject targeting = bidRequest.getExt().getJsonObject().getJSONObject("prebid").getJSONObject("targeting");
+        assertTrue(targeting.getBoolean("includeformat"));
+    }
+
+    @Test
+    public void bannerWithoutSizes_warnsUnlessFullScreen() {
+        AdUnitConfiguration noSizes = new AdUnitConfiguration();
+        noSizes.setAdFormats(EnumSet.of(AdFormat.BANNER, AdFormat.VAST));
+        AdUnitConfiguration withSizes = new AdUnitConfiguration();
+        withSizes.setAdFormats(EnumSet.of(AdFormat.BANNER));
+        withSizes.addSize(new AdSize(320, 50));
+        AdUnitConfiguration fullScreen = new AdUnitConfiguration();
+        fullScreen.setAdFormats(EnumSet.of(AdFormat.INTERSTITIAL));
+
+        assertEquals(1, bannerSizeWarnings(noSizes));
+        assertNotNull("Only a warning: the banner is still sent", getActualRequest(noSizes).getImp().get(0).banner);
+        assertEquals(0, bannerSizeWarnings(withSizes));
+        assertEquals(0, bannerSizeWarnings(fullScreen));
+    }
+
+    private int bannerSizeWarnings(AdUnitConfiguration config) {
+        RecordingLogger logger = new RecordingLogger(LogUtil.WARN).install();
+        try {
+            getActualRequest(config);
+        } finally {
+            logger.uninstall();
+        }
+        int count = 0;
+        for (String message : logger.getMessages(LogUtil.WARN)) {
+            if (message.contains("banner has no sizes")) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    @Test
     public void setRewarded_rwdd1() throws JSONException {
         AdUnitConfiguration config = new AdUnitConfiguration();
         config.setRewarded(true);
@@ -1828,8 +1913,7 @@ public class BasicParameterBuilderTest {
             imp.secure = 1;
         }
         //Send 1 for interstitial/interstitial video and 0 for banners
-        boolean isInterstitial = adConfiguration.isAdType(AdFormat.INTERSTITIAL);
-        imp.instl = isInterstitial ? 1 : 0;
+        imp.instl = adConfiguration.isFullScreen() ? 1 : 0;
 
         // 0 == embedded, 1 == native
         imp.clickBrowser = browserActivityAvailable ? 0 : 1;
@@ -1895,7 +1979,7 @@ public class BasicParameterBuilderTest {
         video.linearity = BasicParameterBuilder.VIDEO_LINEARITY_LINEAR;
 
         //Interstitial video specific values
-        if (adConfiguration.isAdType(AdFormat.INTERSTITIAL)) {
+        if (adConfiguration.isFullScreen()) {
             video.playbackend = VIDEO_INTERSTITIAL_PLAYBACK_END;//On Video Completion or when Terminated by User
         } else {
             //Non-interstitial: could be 2 or 3, depending on playback end event

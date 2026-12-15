@@ -23,6 +23,7 @@ public abstract class MediationBaseFullScreenAdUnit extends MediationBaseAdUnit 
         PrebidMediationDelegate mediationDelegate
     ) {
         super(context, configId, adSize, mediationDelegate);
+        adUnitConfig.setFullScreen(true);
     }
 
     /**

@@ -183,12 +183,14 @@ public class AdUnitConfigurationTest {
         subject.setPbAdSlot("ad-slot");
         subject.setAutoRefreshDelay(30);
         subject.setRewarded(true);
+        subject.setFullScreen(true);
         subject.setBuiltInVideo(true);
         subject.setImpOrtbConfig("{\"a\":1}");
         subject.addSize(new AdSize(300, 250));
 
         AdUnitConfiguration copy = new AdUnitConfiguration(subject);
 
+        assertTrue("Copied: BANNER and VAST alone aren't full screen", copy.isFullScreen());
         assertEquals(subject.getAdFormats(), copy.getAdFormats());
         assertEquals(subject.getConfigId(), copy.getConfigId());
         assertEquals(subject.getPbAdSlot(), copy.getPbAdSlot());
@@ -265,7 +267,7 @@ public class AdUnitConfigurationTest {
         // constructor, otherwise rendering silently loses it. Update both together.
         Set<String> expected = new HashSet<>(Arrays.asList(
                 "isRewarded", "isBuiltInVideo", "isMuted", "isSoundButtonVisible", "isOriginalAdUnit",
-                "hasEndCard", "videoSkipOffset", "autoRefreshDelayInMillis", "skipDelay", "broadcastId",
+                "hasEndCard", "isFullScreen", "videoSkipOffset", "autoRefreshDelayInMillis", "skipDelay", "broadcastId",
                 "videoInitialVolume", "closeButtonArea", "skipButtonArea", "maxVideoDuration",
                 "configId", "pbAdSlot", "interstitialSize", "impressionUrl", "fingerprint", "gpid",
                 "impOrtbConfig", "globalOrtbConfig", "closeButtonPosition", "skipButtonPosition",

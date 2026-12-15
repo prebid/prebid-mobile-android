@@ -42,6 +42,7 @@ public class AdUnitConfiguration {
     private Boolean isSoundButtonVisible;
     private boolean isOriginalAdUnit = false;
     private boolean hasEndCard = false;
+    private boolean isFullScreen = false;
 
     private int videoSkipOffset = SKIP_OFFSET_NOT_ASSIGNED;
     private int autoRefreshDelayInMillis = 0;
@@ -116,6 +117,7 @@ public class AdUnitConfiguration {
         isSoundButtonVisible = source.isSoundButtonVisible;
         isOriginalAdUnit = source.isOriginalAdUnit;
         hasEndCard = source.hasEndCard;
+        isFullScreen = source.isFullScreen;
 
         videoSkipOffset = source.videoSkipOffset;
         autoRefreshDelayInMillis = source.autoRefreshDelayInMillis;
@@ -419,6 +421,23 @@ public class AdUnitConfiguration {
 
     public boolean isRewarded() {
         return isRewarded;
+    }
+
+    /**
+     * Marks the ad unit as a full-screen one (interstitial or rewarded), whatever formats it requests.
+     * It is sent as {@code imp.instl}. {@link AdFormat#INTERSTITIAL} is the display format of such an ad
+     * unit: a video-only full-screen ad unit doesn't have it.
+     */
+    public void setFullScreen(boolean fullScreen) {
+        isFullScreen = fullScreen;
+    }
+
+    /**
+     * @return true for a full-screen ad unit: one marked with {@link #setFullScreen(boolean)}, or one that
+     * requests the {@link AdFormat#INTERSTITIAL} display format
+     */
+    public boolean isFullScreen() {
+        return isFullScreen || isAdType(AdFormat.INTERSTITIAL);
     }
 
     public void setCloseButtonArea(@FloatRange(from = 0, to = 1.0) double closeButtonArea) {

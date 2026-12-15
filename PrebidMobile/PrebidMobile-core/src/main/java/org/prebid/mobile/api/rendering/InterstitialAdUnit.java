@@ -114,8 +114,13 @@ public class InterstitialAdUnit extends BaseInterstitialAdUnit {
         this.eventHandler.setInterstitialEventListener(interstitialEventListener);
 
         config.setConfigId(configId);
+        // Display maps to AdFormat.INTERSTITIAL. A video-only ad unit requests no display: init() marks it as full
+        // screen for imp.instl.
         config.setAdUnitFormats(adUnitFormats);
-        config.addAdFormat(AdFormat.INTERSTITIAL);
+        if (config.getAdFormats().isEmpty()) {
+            LogUtil.warning(TAG, "No ad unit formats: requesting a display interstitial.");
+            config.addAdFormat(AdFormat.INTERSTITIAL);
+        }
         init(config);
     }
 
