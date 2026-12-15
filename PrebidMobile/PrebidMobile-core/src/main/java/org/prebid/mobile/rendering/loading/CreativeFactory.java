@@ -255,11 +255,13 @@ public class CreativeFactory {
                 LogUtil.warning(TAG, "CreativeFactory is null");
                 return;
             }
+            // The timeout already reported the failure.
             if (creativeFactory.timeoutState == TimeoutState.EXPIRED) {
-                creativeFactory.listener.onFailure(new AdException(AdException.INTERNAL_ERROR, "Creative Timeout"));
-                LogUtil.warning(TAG, "Creative timed out, backing out");
+                LogUtil.warning(TAG, "Creative is ready after the creative factory timeout, ignoring it");
                 return;
             }
+            // The posted timeout would keep the factory, its creative and the view reachable until it runs.
+            creativeFactory.timeoutHandler.removeCallbacksAndMessages(null);
             creativeFactory.timeoutState = TimeoutState.FINISHED;
 
             creativeFactory.listener.onSuccess();
@@ -273,7 +275,13 @@ public class CreativeFactory {
                 return;
             }
 
-            creativeFactory.timeoutHandler.removeCallbacks(null);
+            // The timeout already reported the failure.
+            if (creativeFactory.timeoutState == TimeoutState.EXPIRED) {
+                LogUtil.warning(TAG, "Creative failed after the creative factory timeout: " + error.getMessage());
+                return;
+            }
+
+            creativeFactory.timeoutHandler.removeCallbacksAndMessages(null);
             creativeFactory.timeoutState = TimeoutState.FINISHED;
 
             creativeFactory.listener.onFailure(error);

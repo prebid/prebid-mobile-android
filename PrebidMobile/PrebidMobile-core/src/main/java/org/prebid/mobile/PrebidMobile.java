@@ -522,6 +522,12 @@ public class PrebidMobile {
         return pbsConfig;
     }
 
+    /**
+     * Sets the creative factory timeouts that Prebid Server sent in {@code ext.prebid.passthrough[].sdkconfiguration}.
+     * They take priority over {@link #setCreativeFactoryTimeout(int)} and
+     * {@link #setCreativeFactoryTimeoutPreRenderContent(int)} for every later ad, until the next response that
+     * carries them. Pass null to go back to those values.
+     */
     public static void setPbsConfig(PBSConfig pbsConfig) {
         PrebidMobile.pbsConfig = pbsConfig;
     }
