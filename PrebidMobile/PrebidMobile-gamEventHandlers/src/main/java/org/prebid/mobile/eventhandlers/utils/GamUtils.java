@@ -39,6 +39,13 @@ public class GamUtils {
         RESERVED_KEYS = new HashSet<>();
     }
 
+    /**
+     * Replaces the Prebid targeting of the request with the keywords in {@code extras}.
+     * <p>
+     * With no keywords in {@code extras} the request is left as it is. In the Original API,
+     * {@code fetchDemand(adRequest)} has already set the targeting on the request, and removing it here
+     * would cost the ad its Prebid demand.
+     */
     public static void prepare(AdManagerAdRequest adRequest, Bundle extras) {
         Map<String, String> keywords = new HashMap<>();
         for (String key : extras.keySet()) {
@@ -48,6 +55,11 @@ public class GamUtils {
                     keywords.put(key, (String) value);
                 }
             }
+        }
+
+        if (keywords.isEmpty()) {
+            LogUtil.debug(TAG, "prepare: no keywords to add, the request is left as it is");
+            return;
         }
 
         handleGamCustomTargetingUpdate(adRequest, keywords);

@@ -123,6 +123,42 @@ public class GamUtilsTest {
         assertEquals("Bundle[{key1=param1, key2=param2, key3=param3}]", actualTargeting.toString());
     }
 
+    // R2 in #1094: after any GAM rendering-API ad, an empty extras bundle removed the hb_* targeting that
+    // fetchDemand(adRequest) had just set, and the ad lost its Prebid demand.
+    @Test
+    public void prepareWithEmptyExtras_keepsTheTargetingOfTheRequest() {
+        HashMap<String, String> renderingApiTargeting = new HashMap<>();
+        renderingApiTargeting.put("hb_pb", "0.10");
+        renderingApiTargeting.put("hb_cache_id", "rendering");
+        GamUtils.handleGamCustomTargetingUpdate(new AdManagerAdRequest.Builder().build(), renderingApiTargeting);
+
+        AdManagerAdRequest originalApiRequest = new AdManagerAdRequest.Builder()
+                .addCustomTargeting("hb_pb", "0.50")
+                .addCustomTargeting("hb_cache_id", "original")
+                .addCustomTargeting("publisher_key", "value")
+                .build();
+
+        GamUtils.prepare(originalApiRequest, new Bundle());
+
+        Bundle targeting = originalApiRequest.getCustomTargeting();
+        assertEquals(3, targeting.size());
+        assertEquals("0.50", targeting.getString("hb_pb"));
+        assertEquals("original", targeting.getString("hb_cache_id"));
+        assertEquals("value", targeting.getString("publisher_key"));
+    }
+
+    @Test
+    public void prepareWithOnlyTheCacheIdInExtras_keepsTheTargetingOfTheRequest() {
+        GamUtils.RESERVED_KEYS.add("hb_pb");
+        AdManagerAdRequest request = new AdManagerAdRequest.Builder().addCustomTargeting("hb_pb", "0.50").build();
+        Bundle extras = new Bundle();
+        extras.putString(NativeAdUnit.BUNDLE_KEY_CACHE_ID, "cache");
+
+        GamUtils.prepare(request, extras);
+
+        assertEquals("0.50", request.getCustomTargeting().getString("hb_pb"));
+    }
+
     @Test
     public void handleGamKeywordsUpdate_KeyWordsShouldMatchExpected() {
         AdManagerAdRequest.Builder builder = new AdManagerAdRequest.Builder();

@@ -57,6 +57,11 @@ public interface PrebidMobilePluginRenderer {
      * Returns null in the case of an internal error.
      * <br>
      * Don't forget to clean resources in {@link android.view.View#onDetachedFromWindow()}.
+     * <p>
+     * Call {@link DisplayViewListener#onAdLoaded()} without waiting for the view to be attached to a window.
+     * In mediation (AdMob, AppLovin MAX) the mediation SDK attaches the view only after the ad has loaded, so a
+     * renderer that waits for the attach, for example with {@link View#post(Runnable)} or a layout listener,
+     * doesn't report the load, and the mediation SDK times the ad out.
      */
     View createBannerAdView(
             @NonNull Context context,

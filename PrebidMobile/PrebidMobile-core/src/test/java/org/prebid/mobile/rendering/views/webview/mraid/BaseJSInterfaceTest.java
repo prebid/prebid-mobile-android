@@ -523,6 +523,20 @@ public class BaseJSInterfaceTest {
         verify(mockJsExecutor).executeOnSizeChange(any(Rect.class));
     }
 
+    // R19 in #1094: MRAID defines the sizeChange size in density-independent pixels, like setCurrentPosition.
+    @Test
+    @Config(qualifiers = "xxhdpi")
+    public void notifyScreenMetrics_SizeChangeInDips() {
+        spyBaseJSInterface.getScreenMetrics().setCurrentAdPosition(192, 348, 960, 150);
+
+        spyBaseJSInterface.notifyScreenMetricsChanged();
+
+        ArgumentCaptor<Rect> sizeChange = ArgumentCaptor.forClass(Rect.class);
+        verify(mockJsExecutor).executeOnSizeChange(sizeChange.capture());
+        assertEquals(320, sizeChange.getValue().width());
+        assertEquals(50, sizeChange.getValue().height());
+    }
+
     @Test
     public void getDefaultPositionNotSet_ReturnNull() {
         final MraidScreenMetrics screenMetrics = spyBaseJSInterface.getScreenMetrics();

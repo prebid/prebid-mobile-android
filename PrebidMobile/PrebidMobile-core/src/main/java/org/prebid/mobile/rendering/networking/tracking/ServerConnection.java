@@ -17,12 +17,16 @@
 package org.prebid.mobile.rendering.networking.tracking;
 
 import android.os.AsyncTask;
+import android.text.TextUtils;
 
+import org.prebid.mobile.LogUtil;
 import org.prebid.mobile.rendering.networking.BaseNetworkTask;
 import org.prebid.mobile.rendering.networking.ResponseHandler;
 import org.prebid.mobile.rendering.utils.helpers.AppInfoManager;
 
 public class ServerConnection {
+
+    private static final String TAG = ServerConnection.class.getSimpleName();
 
     public static void fireWithResult(String url, ResponseHandler responseHandler) {
         BaseNetworkTask networkTask = new BaseNetworkTask(responseHandler);
@@ -47,10 +51,19 @@ public class ServerConnection {
     }
 
     public static void fireAndForget(String resourceURL) {
+        // An empty URL can only fail with MalformedURLException, and nobody waits for the result.
+        if (TextUtils.isEmpty(resourceURL)) {
+            LogUtil.debug(TAG, "fireAndForget: the URL is empty, nothing to send");
+            return;
+        }
         fireWithResult(resourceURL, null);
     }
 
     public static void fireAndForgetImpressionUrl(String impressionUrl) {
+        if (TextUtils.isEmpty(impressionUrl)) {
+            LogUtil.debug(TAG, "fireAndForgetImpressionUrl: the URL is empty, nothing to send");
+            return;
+        }
 
         BaseNetworkTask.GetUrlParams params = new BaseNetworkTask.GetUrlParams();
         params.url = impressionUrl;
