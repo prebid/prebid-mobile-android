@@ -117,7 +117,7 @@ var pathtoroot = "../../../";
 public enum <span class="typeNameLabel"><a href=NativeEventTracker.EVENT_TRACKING_METHOD.html>NativeEventTracker.EVENT_TRACKING_METHOD</a></span>
 
                     </pre>
-                    <div class="block"><p>Event tracking method.</p></div>
+                    <div class="block"><p>Event tracking method. In-app native ads (<a href=PrebidNativeAd.html>PrebidNativeAd</a>) support only <a href=NativeEventTracker.EVENT_TRACKING_METHOD.html#IMAGE>IMAGE</a>.</p></div>
 
                     <dl>
 
@@ -227,12 +227,12 @@ public enum <span class="typeNameLabel"><a href=NativeEventTracker.EVENT_TRACKIN
                                     
                                     <tr class="altColor">
                                         <th class="colFirst" scope="row"><code><span class="memberNameLink"><a href=NativeEventTracker.EVENT_TRACKING_METHOD.html#IMAGE>IMAGE</a></span></code></th>
-                                        <td class="colLast"></td>
+                                        <td class="colLast"><p>Image pixel, requested with an HTTP GET. The only method <a href=PrebidNativeAd.html>PrebidNativeAd</a> fires.</p></td>
                                     </tr>
                                     
                                     <tr class="rowColor">
                                         <th class="colFirst" scope="row"><code><span class="memberNameLink"><a href=NativeEventTracker.EVENT_TRACKING_METHOD.html#JS>JS</a></span></code></th>
-                                        <td class="colLast"></td>
+                                        <td class="colLast"><p>JavaScript tracker. Not executed for in-app native ads (<a href=PrebidNativeAd.html>PrebidNativeAd</a>); such trackers are skipped.</p></td>
                                     </tr>
                                     
                                     <tr class="altColor">

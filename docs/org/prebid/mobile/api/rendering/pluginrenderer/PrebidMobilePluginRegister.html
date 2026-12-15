@@ -117,7 +117,7 @@ var pathtoroot = "../../../../../../";
 public class <span class="typeNameLabel"><a href=PrebidMobilePluginRegister.html>PrebidMobilePluginRegister</a></span>
 
                     </pre>
-                    <div class="block"><p>Plugin registerer.</p></div>
+                    <div class="block"><p>Plugin registerer. The renderers are stored in the registry of <a href=../../plugin/PluginCapability.html#RENDERER>RENDERER</a>, which <a href=../../../PrebidMobile.html#registerPlugin(P,org.prebid.mobile.api.plugin.PluginCapability)>registerPlugin</a> writes to.</p></div>
 
                     <dl>
 
@@ -270,7 +270,7 @@ public class <span class="typeNameLabel"><a href=PrebidMobilePluginRegister.html
                                             </td>
                                             <th class="colSecond" scope="row"><code><a href=PrebidMobilePluginRegister.html#registerPlugin(org.prebid.mobile.api.rendering.pluginrenderer.PrebidMobilePluginRenderer)>registerPlugin</a>(<a href=PrebidMobilePluginRenderer.html>PrebidMobilePluginRenderer</a> prebidMobilePluginRenderers) </code>
                                             </th>
-                                            <td class="colLast"></td>
+                                            <td class="colLast">Registers the renderer.</td>
                                         </tr>
                                         
                                         <tr id="i2" class="altColor">
@@ -278,7 +278,7 @@ public class <span class="typeNameLabel"><a href=PrebidMobilePluginRegister.html
                                             </td>
                                             <th class="colSecond" scope="row"><code><a href=PrebidMobilePluginRegister.html#unregisterPlugin(org.prebid.mobile.api.rendering.pluginrenderer.PrebidMobilePluginRenderer)>unregisterPlugin</a>(<a href=PrebidMobilePluginRenderer.html>PrebidMobilePluginRenderer</a> prebidMobilePluginRenderer) </code>
                                             </th>
-                                            <td class="colLast"></td>
+                                            <td class="colLast">Unregisters the renderer with the same name as this renderer.</td>
                                         </tr>
                                         
                                         <tr id="i3" class="rowColor">
@@ -286,7 +286,7 @@ public class <span class="typeNameLabel"><a href=PrebidMobilePluginRegister.html
                                             </td>
                                             <th class="colSecond" scope="row"><code><a href=PrebidMobilePluginRegister.html#containsPlugin(org.prebid.mobile.api.rendering.pluginrenderer.PrebidMobilePluginRenderer)>containsPlugin</a>(<a href=PrebidMobilePluginRenderer.html>PrebidMobilePluginRenderer</a> prebidMobilePluginRenderer) </code>
                                             </th>
-                                            <td class="colLast"></td>
+                                            <td class="colLast">Returns whether a renderer with the same name as this renderer is registered.</td>
                                         </tr>
                                         
                                         <tr id="i4" class="altColor">
@@ -428,8 +428,8 @@ public class <span class="typeNameLabel"><a href=PrebidMobilePluginRegister.html
                                           >
                                     <li class="blockList">
                                         <h4>registerPlugin</h4>
-                                        <pre class="methodSignature"> void <a href=PrebidMobilePluginRegister.html#registerPlugin(org.prebid.mobile.api.rendering.pluginrenderer.PrebidMobilePluginRenderer)>registerPlugin</a>(<a href=PrebidMobilePluginRenderer.html>PrebidMobilePluginRenderer</a> prebidMobilePluginRenderers)</pre>
-                                        <div class="block"></div>
+                                        <pre class="methodSignature">@<a href=https://developer.android.com/reference/kotlin/java/lang/Deprecated.html>Deprecated</a>() void <a href=PrebidMobilePluginRegister.html#registerPlugin(org.prebid.mobile.api.rendering.pluginrenderer.PrebidMobilePluginRenderer)>registerPlugin</a>(<a href=PrebidMobilePluginRenderer.html>PrebidMobilePluginRenderer</a> prebidMobilePluginRenderers)</pre>
+                                        <div class="block"><p>Registers the renderer. A renderer whose name is already registered is ignored; to replace it, unregister it first.</p></div>
 
                                         <dl>
 
@@ -451,8 +451,8 @@ public class <span class="typeNameLabel"><a href=PrebidMobilePluginRegister.html
                                           >
                                     <li class="blockList">
                                         <h4>unregisterPlugin</h4>
-                                        <pre class="methodSignature"> void <a href=PrebidMobilePluginRegister.html#unregisterPlugin(org.prebid.mobile.api.rendering.pluginrenderer.PrebidMobilePluginRenderer)>unregisterPlugin</a>(<a href=PrebidMobilePluginRenderer.html>PrebidMobilePluginRenderer</a> prebidMobilePluginRenderer)</pre>
-                                        <div class="block"></div>
+                                        <pre class="methodSignature">@<a href=https://developer.android.com/reference/kotlin/java/lang/Deprecated.html>Deprecated</a>() void <a href=PrebidMobilePluginRegister.html#unregisterPlugin(org.prebid.mobile.api.rendering.pluginrenderer.PrebidMobilePluginRenderer)>unregisterPlugin</a>(<a href=PrebidMobilePluginRenderer.html>PrebidMobilePluginRenderer</a> prebidMobilePluginRenderer)</pre>
+                                        <div class="block"><p>Unregisters the renderer with the same name as this renderer.</p></div>
 
                                         <dl>
 
@@ -474,8 +474,8 @@ public class <span class="typeNameLabel"><a href=PrebidMobilePluginRegister.html
                                           >
                                     <li class="blockList">
                                         <h4>containsPlugin</h4>
-                                        <pre class="methodSignature"> <a href=https://developer.android.com/reference/kotlin/java/lang/Boolean.html>Boolean</a> <a href=PrebidMobilePluginRegister.html#containsPlugin(org.prebid.mobile.api.rendering.pluginrenderer.PrebidMobilePluginRenderer)>containsPlugin</a>(<a href=PrebidMobilePluginRenderer.html>PrebidMobilePluginRenderer</a> prebidMobilePluginRenderer)</pre>
-                                        <div class="block"></div>
+                                        <pre class="methodSignature">@<a href=https://developer.android.com/reference/kotlin/java/lang/Deprecated.html>Deprecated</a>() <a href=https://developer.android.com/reference/kotlin/java/lang/Boolean.html>Boolean</a> <a href=PrebidMobilePluginRegister.html#containsPlugin(org.prebid.mobile.api.rendering.pluginrenderer.PrebidMobilePluginRenderer)>containsPlugin</a>(<a href=PrebidMobilePluginRenderer.html>PrebidMobilePluginRenderer</a> prebidMobilePluginRenderer)</pre>
+                                        <div class="block"><p>Returns whether a renderer with the same name as this renderer is registered.</p></div>
 
                                         <dl>
 

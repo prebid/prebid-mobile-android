@@ -184,6 +184,12 @@ public enum <span class="typeNameLabel"><a href=FetchDemandResult.html>FetchDema
                                             <td class="colLast"></td>
                                         </tr>
                                         
+                                        <tr class="altColor">
+                                            <td class="colFirst"><code>public final static <a href=https://developer.android.com/reference/kotlin/java/lang/String.html>String</a></code></td>
+                                            <th class="colSecond" scope="row"><code><a href=FetchDemandResult.html#SDK_NOT_INITIALIZED_MESSAGE>SDK_NOT_INITIALIZED_MESSAGE</a></code></th>
+                                            <td class="colLast"></td>
+                                        </tr>
+                                        
                                     </table>
                                 </div>
                             </li>
@@ -291,6 +297,11 @@ public enum <span class="typeNameLabel"><a href=FetchDemandResult.html>FetchDema
                                         <td class="colLast"><p>Prebid Server returned bids, but none had successful cache entries.</p></td>
                                     </tr>
                                     
+                                    <tr class="altColor">
+                                        <th class="colFirst" scope="row"><code><span class="memberNameLink"><a href=FetchDemandResult.html#SDK_NOT_INITIALIZED>SDK_NOT_INITIALIZED</a></span></code></th>
+                                        <td class="colLast"><p>The bid request was not sent because the Prebid SDK has not finished initializing. Wait for <code>SdkInitializationListener.onInitializationComplete()</code> before fetching demand.</p></td>
+                                    </tr>
+                                    
                                 </table>
                             </li>
                         </ul>
@@ -318,6 +329,22 @@ public enum <span class="typeNameLabel"><a href=FetchDemandResult.html>FetchDema
                                         </tr>
                                         
                                         <tr id="i0" class="altColor">
+                                            <td class="colFirst"><code><a href=../../ResultCode.html>ResultCode</a></code>
+                                            </td>
+                                            <th class="colSecond" scope="row"><code><a href=FetchDemandResult.html#toResultCode()>toResultCode</a>() </code>
+                                            </th>
+                                            <td class="colLast">Returns the <a href=../../ResultCode.html>ResultCode</a> the original API reports for the same outcome.</td>
+                                        </tr>
+                                        
+                                        <tr id="i1" class="rowColor">
+                                            <td class="colFirst"><code>static <a href=FetchDemandResult.html>FetchDemandResult</a></code>
+                                            </td>
+                                            <th class="colSecond" scope="row"><code><a href=FetchDemandResult.html#fromResultCode(org.prebid.mobile.ResultCode)>fromResultCode</a>(<a href=../../ResultCode.html>ResultCode</a> resultCode) </code>
+                                            </th>
+                                            <td class="colLast">Returns the <a href=FetchDemandResult.html>FetchDemandResult</a> for a <a href=../../ResultCode.html>ResultCode</a> the original API reported, the inverse of <a href=FetchDemandResult.html#toResultCode()>toResultCode</a>.</td>
+                                        </tr>
+                                        
+                                        <tr id="i2" class="altColor">
                                             <td class="colFirst"><code>static <a href=FetchDemandResult.html>FetchDemandResult</a></code>
                                             </td>
                                             <th class="colSecond" scope="row"><code><a href=FetchDemandResult.html#parseErrorMessage(java.lang.String)>parseErrorMessage</a>(<a href=https://developer.android.com/reference/kotlin/java/lang/String.html>String</a> msg) </code>
@@ -325,7 +352,7 @@ public enum <span class="typeNameLabel"><a href=FetchDemandResult.html>FetchDema
                                             <td class="colLast"></td>
                                         </tr>
                                         
-                                        <tr id="i1" class="rowColor">
+                                        <tr id="i3" class="rowColor">
                                             <td class="colFirst"><code>static <a href=https://kotlinlang.org/api/core/kotlin-stdlib/kotlin/-array/index.html>Array</a>&lt;<a href=FetchDemandResult.html>FetchDemandResult</a>&gt;</code>
                                             </td>
                                             <th class="colSecond" scope="row"><code><a href=FetchDemandResult.html#values()>values</a>() </code>
@@ -333,7 +360,7 @@ public enum <span class="typeNameLabel"><a href=FetchDemandResult.html>FetchDema
                                             <td class="colLast">Returns an array containing the constants of this enum type, in the order they're declared.</td>
                                         </tr>
                                         
-                                        <tr id="i2" class="altColor">
+                                        <tr id="i4" class="altColor">
                                             <td class="colFirst"><code>static <a href=FetchDemandResult.html>FetchDemandResult</a></code>
                                             </td>
                                             <th class="colSecond" scope="row"><code><a href=FetchDemandResult.html#valueOf(java.lang.String)>valueOf</a>(<a href=https://developer.android.com/reference/kotlin/java/lang/String.html>String</a> name) </code>
@@ -384,6 +411,52 @@ public enum <span class="typeNameLabel"><a href=FetchDemandResult.html>FetchDema
                                 <!--   -->
                             </a>
                                 <h3>Method Detail</h3>
+                                
+                                <a id="toResultCode()">
+                                    <!--   -->
+                                </a>
+                                <ul class=
+                                              "blockList"
+                                          >
+                                    <li class="blockList">
+                                        <h4>toResultCode</h4>
+                                        <pre class="methodSignature"> <a href=../../ResultCode.html>ResultCode</a> <a href=FetchDemandResult.html#toResultCode()>toResultCode</a>()</pre>
+                                        <div class="block"><p>Returns the <a href=../../ResultCode.html>ResultCode</a> the original API reports for the same outcome.</p></div>
+
+                                        <dl>
+
+                                        
+
+                                        
+
+                                        
+
+                                        </dl>
+                                    </li>
+                                </ul>
+                                
+                                <a id="fromResultCode(org.prebid.mobile.ResultCode)">
+                                    <!--   -->
+                                </a>
+                                <ul class=
+                                              "blockList"
+                                          >
+                                    <li class="blockList">
+                                        <h4>fromResultCode</h4>
+                                        <pre class="methodSignature"> static <a href=FetchDemandResult.html>FetchDemandResult</a> <a href=FetchDemandResult.html#fromResultCode(org.prebid.mobile.ResultCode)>fromResultCode</a>(<a href=../../ResultCode.html>ResultCode</a> resultCode)</pre>
+                                        <div class="block"><p>Returns the <a href=FetchDemandResult.html>FetchDemandResult</a> for a <a href=../../ResultCode.html>ResultCode</a> the original API reported, the inverse of <a href=FetchDemandResult.html#toResultCode()>toResultCode</a>. Codes without a counterpart map to <a href=FetchDemandResult.html#NETWORK_ERROR>NETWORK_ERROR</a>.</p></div>
+
+                                        <dl>
+
+                                        
+
+                                        
+
+                                        
+
+                                        </dl>
+                                    </li>
+                                </ul>
                                 
                                 <a id="parseErrorMessage(java.lang.String)">
                                     <!--   -->

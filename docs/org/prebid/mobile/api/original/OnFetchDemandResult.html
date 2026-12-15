@@ -117,7 +117,7 @@ var pathtoroot = "../../../../../";
 public interface <span class="typeNameLabel"><a href=OnFetchDemandResult.html>OnFetchDemandResult</a></span>
 
                     </pre>
-                    <div class="block"><p>Fetch demand listener for original API <a href=PrebidAdUnit.html>PrebidAdUnit</a>.</p></div>
+                    <div class="block"><p>Fetch demand listener that receives the full <a href=../data/BidInfo.html>BidInfo</a>. Used by the original API (<a href=PrebidAdUnit.html>PrebidAdUnit</a> and <code>AdUnit</code>) and by <code>fetchDemandBidInfo</code> of the Mediation API ad units. </p><p><a href=../data/BidInfo.html#getResultCode()>getResultCode</a> is an <a href=../../ResultCode.html>org.prebid.mobile.ResultCode</a> in both APIs, also for Mediation API ad units, whose <code>fetchDemand</code> reports a <a href=../data/FetchDemandResult.html>org.prebid.mobile.api.data.FetchDemandResult</a> instead.</p></div>
 
                     <dl>
 

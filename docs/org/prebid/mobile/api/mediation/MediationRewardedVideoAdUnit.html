@@ -259,6 +259,14 @@ extends <a href=MediationBaseFullScreenAdUnit.html>MediationBaseFullScreenAdUnit
                                             <td class="colLast">Loads ad and applies mediation delegate.</td>
                                         </tr>
                                         
+                                        <tr id="i1" class="rowColor">
+                                            <td class="colFirst"><code>final void</code>
+                                            </td>
+                                            <th class="colSecond" scope="row"><code><a href=MediationRewardedVideoAdUnit.html#fetchDemandBidInfo(org.prebid.mobile.api.original.OnFetchDemandResult)>fetchDemandBidInfo</a>(<a href=../original/OnFetchDemandResult.html>OnFetchDemandResult</a> listener) </code>
+                                            </th>
+                                            <td class="colLast">Loads ad and applies mediation delegate.</td>
+                                        </tr>
+                                        
                                         </tbody>
                                     </table>
                                 </div>
@@ -329,12 +337,42 @@ extends <a href=MediationBaseFullScreenAdUnit.html>MediationBaseFullScreenAdUnit
                                     <!--   -->
                                 </a>
                                 <ul class=
-                                              "blockListLast"
+                                              "blockList"
                                           >
                                     <li class="blockList">
                                         <h4>fetchDemand</h4>
                                         <pre class="methodSignature"> void <a href=MediationRewardedVideoAdUnit.html#fetchDemand(org.prebid.mobile.api.mediation.listeners.OnFetchCompleteListener)>fetchDemand</a>(<a href=listeners/OnFetchCompleteListener.html>OnFetchCompleteListener</a> listener)</pre>
                                         <div class="block"><p>Loads ad and applies mediation delegate.</p></div>
+
+                                        <dl>
+
+                                        
+                                            <dt><span class="paramLabel">Parameters:</span></dt>
+                                            
+                                            
+                                            <dd><code>listener</code> - callback when operation is completed (success or fail)</dd>
+                                            
+                                            
+                                        
+
+                                        
+
+                                        
+
+                                        </dl>
+                                    </li>
+                                </ul>
+                                
+                                <a id="fetchDemandBidInfo(org.prebid.mobile.api.original.OnFetchDemandResult)">
+                                    <!--   -->
+                                </a>
+                                <ul class=
+                                              "blockListLast"
+                                          >
+                                    <li class="blockList">
+                                        <h4>fetchDemandBidInfo</h4>
+                                        <pre class="methodSignature"> final void <a href=MediationRewardedVideoAdUnit.html#fetchDemandBidInfo(org.prebid.mobile.api.original.OnFetchDemandResult)>fetchDemandBidInfo</a>(<a href=../original/OnFetchDemandResult.html>OnFetchDemandResult</a> listener)</pre>
+                                        <div class="block"><p>Loads ad and applies mediation delegate. Like <a href=MediationRewardedVideoAdUnit.html#fetchDemand(org.prebid.mobile.api.mediation.listeners.OnFetchCompleteListener)>fetchDemand</a>, but returns the full <a href=../data/BidInfo.html>org.prebid.mobile.api.data.BidInfo</a> (including the price, currency, creative id and ad id of the winning bid) instead of only the result. </p><p> The result code is an <a href=../../ResultCode.html>org.prebid.mobile.ResultCode</a>, not the <a href=../data/FetchDemandResult.html>org.prebid.mobile.api.data.FetchDemandResult</a> that <code>fetchDemand</code> reports (for example, <code>PREBID_SERVER_ERROR</code> instead of <code>SERVER_ERROR</code>).</p></div>
 
                                         <dl>
 

@@ -140,7 +140,7 @@ var pathtoroot = "../../../../../";
 public class <span class="typeNameLabel"><a href=DisplayView.html>DisplayView</a></span>
 extends <a href=https://developer.android.com/reference/kotlin/android/widget/FrameLayout.html>FrameLayout</a>
                     </pre>
-                    <div class="block"><p>Internal view for <a href=BannerView.html>BannerView</a>. </p><p> Renders against its own copy of the ad unit's configuration. The creative pipeline rewrites the configuration it is given, so sharing the ad unit's instance would narrow a multiformat ad unit to the winning creative's format and break the following auctions.</p></div>
+                    <div class="block"><p>Internal view for <a href=BannerView.html>BannerView</a>. </p><p> Renders against its own copy of the ad unit's configuration. The creative pipeline rewrites the configuration it is given, so sharing the ad unit's instance would narrow a multiformat ad unit to the winning creative's format and break the following auctions. The server side rendering controls of the bid response are applied to that copy, so they hold for this creative only.</p></div>
 
                     <dl>
 

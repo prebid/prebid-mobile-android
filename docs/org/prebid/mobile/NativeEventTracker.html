@@ -117,7 +117,7 @@ var pathtoroot = "../../../";
 public class <span class="typeNameLabel"><a href=NativeEventTracker.html>NativeEventTracker</a></span>
 
                     </pre>
-                    <div class="block"><p>Native event tracker for requesting ad.</p></div>
+                    <div class="block"><p>Native event tracker for requesting ad (OpenRTB Native 1.2, section 4.7). </p><p> In-app native ads, which the SDK returns as <a href=PrebidNativeAd.html>PrebidNativeAd</a> and the app renders with its own views, fire only image-pixel (<a href=NativeEventTracker.EVENT_TRACKING_METHOD.html#IMAGE>IMAGE</a>) trackers for the <a href=NativeEventTracker.EVENT_TYPE.html#IMPRESSION>IMPRESSION</a> and <a href=NativeEventTracker.EVENT_TYPE.html#VIEWABLE_MRC50>VIEWABLE_MRC50</a> events, once the ad view has been at least 50% visible for one second. JavaScript trackers (<a href=NativeEventTracker.EVENT_TRACKING_METHOD.html#JS>JS</a>) and the other events are not fired on that path, so request only <a href=NativeEventTracker.EVENT_TRACKING_METHOD.html#IMAGE>IMAGE</a> for in-app native ads. JavaScript trackers are tracked in <a href=https://github.com/prebid/prebid-mobile-android/issues/603.html>prebid-mobile-android#603</a>. </p><p> Native ads rendered by the Prebid Universal Creative in the ad server's web view handle trackers there, not in the SDK.</p></div>
 
                     <dl>
 
@@ -160,7 +160,7 @@ public class <span class="typeNameLabel"><a href=NativeEventTracker.html>NativeE
                                             <td class="colFirst"><code>public enum</code></td>
                                             <th class="colSecond" scope="row"><code><a href="NativeEventTracker.EVENT_TRACKING_METHOD.html">NativeEventTracker.EVENT_TRACKING_METHOD</a></span></code>
                                             </th>
-                                            <td class="colLast"><p>Event tracking method.</p></td>
+                                            <td class="colLast"><p>Event tracking method. In-app native ads (<a href=PrebidNativeAd.html>PrebidNativeAd</a>) support only <a href=NativeEventTracker.EVENT_TRACKING_METHOD.html#IMAGE>IMAGE</a>.</p></td>
                                         </tr>
                                         
                                     </table>

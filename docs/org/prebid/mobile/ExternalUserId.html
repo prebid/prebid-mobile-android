@@ -108,6 +108,9 @@ var pathtoroot = "../../../";
                         <dt>All Implemented Interfaces:</dt>
                         <dd>
                             
+                            <code>org.prebid.mobile.api.eid.ExtendedId</code>
+                            
+                            
                         </dd>
                     </dl>
                     
@@ -115,7 +118,7 @@ var pathtoroot = "../../../";
                     <pre class="wrap-overflow">
 
 public class <span class="typeNameLabel"><a href=ExternalUserId.html>ExternalUserId</a></span>
-
+ implements <a href=api/eid/ExtendedId.html>ExtendedId</a>
                     </pre>
                     <div class="block"><p>User id object from an external third-party source for additional targeting. <a href=https://github.com/InteractiveAdvertisingBureau/openrtb2.x/blob/main/2.6.md#3227---object-eid-.html>OpenRTB 2.6 EID object</a>, <a href=https://github.com/InteractiveAdvertisingBureau/openrtb/blob/main/extensions/2.x_official_extensions/eids.md.html>OpenRTB 2.5 extended identifiers</a>.</p></div>
 
@@ -242,7 +245,7 @@ public class <span class="typeNameLabel"><a href=ExternalUserId.html>ExternalUse
                                             <tr class="altColor">
                                                 <th class="colConstructorName" scope="row"><code><span class="memberNameLink"><a
                                                         href="#ExternalUserId(java.lang.String,java.util.List)">ExternalUserId</a></span>(<a href=https://developer.android.com/reference/kotlin/java/lang/String.html>String</a> source, <a href=https://developer.android.com/reference/kotlin/java/util/List.html>List</a>&lt;<a href=ExternalUserId.UniqueId.html>ExternalUserId.UniqueId</a>&gt; uniqueIds)</code></th>
-                                                <td class="colLast">Default constructor.</td>
+                                                <td class="colLast">Creates an external user ID for a given source.</td>
                                             </tr>
                                         
 
@@ -299,7 +302,7 @@ public class <span class="typeNameLabel"><a href=ExternalUserId.html>ExternalUse
                                             </td>
                                             <th class="colSecond" scope="row"><code><a href=ExternalUserId.html#getSource()>getSource</a>() </code>
                                             </th>
-                                            <td class="colLast"></td>
+                                            <td class="colLast">Returns the source domain of this EID (e.g.</td>
                                         </tr>
                                         
                                         <tr id="i1" class="rowColor">
@@ -379,7 +382,7 @@ public class <span class="typeNameLabel"><a href=ExternalUserId.html>ExternalUse
                                             </td>
                                             <th class="colSecond" scope="row"><code><a href=ExternalUserId.html#getJson()>getJson</a>() </code>
                                             </th>
-                                            <td class="colLast"></td>
+                                            <td class="colLast">Returns the OpenRTB JSON representation of this EID, or <code>null</code> if it can't be built.</td>
                                         </tr>
                                         
                                         </tbody>
@@ -387,6 +390,12 @@ public class <span class="typeNameLabel"><a href=ExternalUserId.html>ExternalUse
                                 </div>
                                 <ul class="blockList">
                                 
+                                    <li class="blockList"><a id="methods.inherited.from.class.org.prebid.mobile.api.eid.ExtendedId">
+                                            <!--   -->
+                                        </a>
+                                            <h3>Methods inherited from class&nbsp;org.prebid.mobile.api.eid.ExtendedId</h3>
+                                            <code>wrap</code></li>
+                                 
                                     <li class="blockList"><a id="methods.inherited.from.class.java.lang.Object">
                                         <!--   -->
                                     </a>
@@ -418,7 +427,20 @@ public class <span class="typeNameLabel"><a href=ExternalUserId.html>ExternalUse
                                     <li class="blockList">
                                         <h4>ExternalUserId</h4>
                                         <pre>ExternalUserId(<a href=https://developer.android.com/reference/kotlin/java/lang/String.html>String</a> source, <a href=https://developer.android.com/reference/kotlin/java/util/List.html>List</a>&lt;<a href=ExternalUserId.UniqueId.html>ExternalUserId.UniqueId</a>&gt; uniqueIds)</pre>
-                                        <div class="block"><p>Default constructor.</p></div>
+                                        <div class="block"><p>Creates an external user ID for a given source.</p></div>
+                                        
+                                        <dl>
+                                            <dt><span class="paramLabel">Parameters:</span></dt>
+                                            
+                                            
+                                            <dd><code>source</code> - identifier of the ID source (e.g.</dd>
+                                            
+                                            
+                                            
+                                            <dd><code>uniqueIds</code> - one or more unique identifiers from this source</dd>
+                                            
+                                            
+                                        </dl>
                                         
                                     </li>
                                 </ul>
@@ -445,7 +467,7 @@ public class <span class="typeNameLabel"><a href=ExternalUserId.html>ExternalUse
                                     <li class="blockList">
                                         <h4>getSource</h4>
                                         <pre class="methodSignature"> <a href=https://developer.android.com/reference/kotlin/java/lang/String.html>String</a> <a href=ExternalUserId.html#getSource()>getSource</a>()</pre>
-                                        <div class="block"></div>
+                                        <div class="block"><p>Returns the source domain of this EID (e.g. <code>&quot;criteo.com&quot;</code>).</p></div>
 
                                         <dl>
 
@@ -675,7 +697,7 @@ public class <span class="typeNameLabel"><a href=ExternalUserId.html>ExternalUse
                                     <li class="blockList">
                                         <h4>getJson</h4>
                                         <pre class="methodSignature"> <a href=https://developer.android.com/reference/kotlin/org/json/JSONObject.html>JSONObject</a> <a href=ExternalUserId.html#getJson()>getJson</a>()</pre>
-                                        <div class="block"></div>
+                                        <div class="block"><p>Returns the OpenRTB JSON representation of this EID, or <code>null</code> if it can't be built. An EID whose JSON is <code>null</code> or empty is not sent.</p></div>
 
                                         <dl>
 

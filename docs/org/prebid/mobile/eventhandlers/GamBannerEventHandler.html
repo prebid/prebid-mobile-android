@@ -125,7 +125,7 @@ var pathtoroot = "../../../../";
 public class <span class="typeNameLabel"><a href=GamBannerEventHandler.html>GamBannerEventHandler</a></span>
  implements BannerEventHandler, GamAdEventListener
                     </pre>
-                    <div class="block"><p>Banner event handler for communication between Prebid rendering API and the GAM SDK. It implements the Prebid Rendering SDK EventHandler interface. Prebid Rendering SDK notifies (using EventHandler interface) to make a request to GAM SDK and pass the targeting parameters. This class also creates the GAM's PublisherAdViews, initializes them and listens for the callback methods. And pass the GAM ad event to Prebid Rendering SDK via BannerEventListener.</p></div>
+                    <div class="block"><p>Banner event handler for communication between Prebid rendering API and the GAM SDK. It implements the Prebid Rendering SDK EventHandler interface. Prebid Rendering SDK notifies (using EventHandler interface) to make a request to GAM SDK and pass the targeting parameters. This class also creates the GAM's PublisherAdViews, initializes them and listens for the callback methods. And pass the GAM ad event to Prebid Rendering SDK via BannerEventListener. </p><p> When GAM wins, the size of the creative it served is reported to the banner, see <code>BannerView.getCreativeSize()</code>. Refresh is expected to be driven by the Prebid banner. If refresh is configured on the GAM ad unit itself, GAM reloads the displayed ad in place without notifying the banner, so the banner keeps reporting the size of the creative GAM first served.</p></div>
 
                     <dl>
 

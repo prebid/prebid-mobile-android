@@ -1,5 +1,9 @@
 $dokka.format:javadoc-v1
 $dokka.linkExtension:html
+$dokka.location:org.prebid.mobile.api.eid/ExtendedIdProvider.Info///PointingToDeclaration/org/prebid/mobile/api/eid/ExtendedIdProvider.Info.html
+$dokka.location:org.prebid.mobile.api.plugin/PluginRegistry.Entry///PointingToDeclaration/org/prebid/mobile/api/plugin/PluginRegistry.Entry.html
+$dokka.location:org.prebid.mobile.api.plugin/PluginRegistry.Identify///PointingToDeclaration/org/prebid/mobile/api/plugin/PluginRegistry.Identify.html
+$dokka.location:org.prebid.mobile.api.plugin/PluginRegistry.Lifecycle///PointingToDeclaration/org/prebid/mobile/api/plugin/PluginRegistry.Lifecycle.html
 $dokka.location:org.prebid.mobile/ContentObject.ProducerObject///PointingToDeclaration/org/prebid/mobile/ContentObject.ProducerObject.html
 $dokka.location:org.prebid.mobile/DataObject.SegmentObject///PointingToDeclaration/org/prebid/mobile/DataObject.SegmentObject.html
 $dokka.location:org.prebid.mobile/ExternalUserId.UniqueId///PointingToDeclaration/org/prebid/mobile/ExternalUserId.UniqueId.html
@@ -26,10 +30,12 @@ com.applovin.mediation.adapters
 org.prebid.mobile
 org.prebid.mobile.admob
 org.prebid.mobile.api.data
+org.prebid.mobile.api.eid
 org.prebid.mobile.api.exceptions
 org.prebid.mobile.api.mediation
 org.prebid.mobile.api.mediation.listeners
 org.prebid.mobile.api.original
+org.prebid.mobile.api.plugin
 org.prebid.mobile.api.rendering
 org.prebid.mobile.api.rendering.listeners
 org.prebid.mobile.api.rendering.pluginrenderer

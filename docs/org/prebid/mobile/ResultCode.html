@@ -289,6 +289,11 @@ public enum <span class="typeNameLabel"><a href=ResultCode.html>ResultCode</a></
                                         <td class="colLast"><p>Prebid Server returned bids, but none had successful cache entries.</p></td>
                                     </tr>
                                     
+                                    <tr class="altColor">
+                                        <th class="colFirst" scope="row"><code><span class="memberNameLink"><a href=ResultCode.html#SDK_NOT_INITIALIZED>SDK_NOT_INITIALIZED</a></span></code></th>
+                                        <td class="colLast"><p>The bid request was not sent because the Prebid SDK has not finished initializing. Wait for <code>SdkInitializationListener.onInitializationComplete()</code> before calling fetchDemand().</p></td>
+                                    </tr>
+                                    
                                 </table>
                             </li>
                         </ul>
