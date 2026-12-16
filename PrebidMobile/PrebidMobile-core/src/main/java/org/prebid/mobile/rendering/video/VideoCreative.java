@@ -58,9 +58,9 @@ public class VideoCreative extends VideoCreativeProtocol
     private String preloadedVideoFilePath;
 
     /**
-     * Set once the creative has reported its completion to the creative view listener.
-     * The SDK closes the video interstitial itself to show the end card, and that close
-     * must not report the completion a second time.
+     * Set once the creative has reported the completion of the current playback to the creative
+     * view listener. The SDK closes the video interstitial itself to show the end card, and that
+     * close must not report the completion a second time. {@link #display()} clears it.
      */
     private boolean completionReported;
 
@@ -100,6 +100,10 @@ public class VideoCreative extends VideoCreativeProtocol
     @Override
     public void display() {
         if (videoCreativeView != null) {
+            // Each display() is a new playback: outstream video plays the same creative again on "Watch again", and
+            // that playback reports its completion too.
+            completionReported = false;
+
             AdUnitConfiguration adConfiguration = model.getAdConfiguration();
             boolean isMuted = adConfiguration.isMuted();
             // Interstitial and rewarded video start at full volume, so a muted one starts silent instead.
@@ -115,6 +119,11 @@ public class VideoCreative extends VideoCreativeProtocol
 
     @Override
     public void skip() {
+        if (completionReported) {
+            LogUtil.debug(TAG, "The video completion was already reported, not tracking 'skip'");
+            return;
+        }
+
         LogUtil.debug(TAG, "Track 'skip' event");
         model.trackVideoEvent(VideoAdEvent.Event.AD_SKIP);
         // Send it to AdView
@@ -395,6 +404,14 @@ public class VideoCreative extends VideoCreativeProtocol
     }
 
     protected void complete() {
+        // The player reports the end of the video (STATE_ENDED), and the progress task stops it at the VAST
+        // duration or the autoclose time, so this can run more than once for one view (#1082). The video is also
+        // done once it was skipped or its interstitial was closed.
+        if (completionReported) {
+            LogUtil.debug(TAG, "The video completion was already reported, not tracking 'complete' again");
+            return;
+        }
+
         LogUtil.debug(TAG, "Track 'complete' event");
 
         model.trackVideoEvent(VideoAdEvent.Event.AD_COMPLETE);

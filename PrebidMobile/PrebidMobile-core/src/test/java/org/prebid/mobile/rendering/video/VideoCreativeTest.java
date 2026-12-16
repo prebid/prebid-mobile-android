@@ -131,10 +131,6 @@ public class VideoCreativeTest {
         videoCreative.onPlayerStateChanged(InternalPlayerState.NORMAL);
         verify(mockModel).trackPlayerStateChange(InternalPlayerState.NORMAL);
 
-        videoCreative.skip();
-        verify(mockModel).trackVideoEvent(VideoAdEvent.Event.AD_SKIP);
-        mockCreativeViewListener.creativeDidComplete(videoCreative);
-
         videoCreative.onEvent(VideoAdEvent.Event.AD_RESUME);
         verify(mockModel).trackVideoEvent(VideoAdEvent.Event.AD_RESUME);
 
@@ -307,6 +303,73 @@ public class VideoCreativeTest {
         videoCreative.onVideoInterstitialClosed();
 
         verify(mockVideoCreativeView).destroy();
+        verify(mockListener, times(1)).creativeDidComplete(videoCreative);
+    }
+
+    // #1082 / R9 in #1090: STATE_ENDED and the progress task's forceStop() both complete the video.
+    @Test
+    public void completeTwice_TracksCompleteAndReportsCompletionOnce() {
+        CreativeViewListener mockListener = mock(CreativeViewListener.class);
+        videoCreative.setCreativeViewListener(mockListener);
+
+        videoCreative.complete();
+        videoCreative.complete();
+
+        verify(mockModel, times(1)).trackVideoEvent(VideoAdEvent.Event.AD_COMPLETE);
+        verify(mockListener, times(1)).creativeDidComplete(videoCreative);
+    }
+
+    // Outstream "Watch again" plays the same creative again: that playback completes too.
+    @Test
+    public void completeAfterDisplayingAgain_ReportsTheCompletionOfEachPlayback() {
+        CreativeViewListener mockListener = mock(CreativeViewListener.class);
+        VideoCreative spyVideoCreative = spy(videoCreative);
+        doNothing().when(spyVideoCreative).startViewabilityTracker();
+        spyVideoCreative.setCreativeViewListener(mockListener);
+
+        spyVideoCreative.display();
+        spyVideoCreative.complete();
+        spyVideoCreative.display();
+        spyVideoCreative.complete();
+
+        verify(mockModel, times(2)).trackVideoEvent(VideoAdEvent.Event.AD_COMPLETE);
+        verify(mockListener, times(2)).creativeDidComplete(spyVideoCreative);
+    }
+
+    @Test
+    public void skip_TracksSkipAndReportsCompletion() {
+        CreativeViewListener mockListener = mock(CreativeViewListener.class);
+        videoCreative.setCreativeViewListener(mockListener);
+
+        videoCreative.skip();
+        videoCreative.complete();
+
+        verify(mockModel).trackVideoEvent(VideoAdEvent.Event.AD_SKIP);
+        verify(mockModel, never()).trackVideoEvent(VideoAdEvent.Event.AD_COMPLETE);
+        verify(mockListener, times(1)).creativeDidComplete(videoCreative);
+    }
+
+    @Test
+    public void skipAfterComplete_TracksNothing() {
+        CreativeViewListener mockListener = mock(CreativeViewListener.class);
+        videoCreative.setCreativeViewListener(mockListener);
+
+        videoCreative.complete();
+        videoCreative.skip();
+
+        verify(mockModel, never()).trackVideoEvent(VideoAdEvent.Event.AD_SKIP);
+        verify(mockListener, times(1)).creativeDidComplete(videoCreative);
+    }
+
+    @Test
+    public void completeAfterInterstitialClosed_TracksNothing() {
+        CreativeViewListener mockListener = mock(CreativeViewListener.class);
+        videoCreative.setCreativeViewListener(mockListener);
+
+        videoCreative.onVideoInterstitialClosed();
+        videoCreative.complete();
+
+        verify(mockModel, never()).trackVideoEvent(VideoAdEvent.Event.AD_COMPLETE);
         verify(mockListener, times(1)).creativeDidComplete(videoCreative);
     }
 

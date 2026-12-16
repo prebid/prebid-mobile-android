@@ -52,6 +52,7 @@ import org.robolectric.annotation.LooperMode;
 import java.util.Stack;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNull;
 import static org.mockito.Mockito.*;
 import static org.robolectric.annotation.LooperMode.Mode.LEGACY;
 
@@ -120,6 +121,19 @@ public class InterstitialManagerTest {
         spyInterstitialManager.interstitialClosed(null);
 
         verify(mockAdInterstitialDialog, times(1)).nullifyDialog();
+    }
+
+    // R11 in #1090: the reward timer and the close button of an ad shown while its ad unit is destroyed.
+    @Test
+    public void whenDestroyWhileShown_CleanUpTheDialog() throws IllegalAccessException {
+        AdInterstitialDialog mockAdInterstitialDialog = mock(AdInterstitialDialog.class);
+        WhiteBox.field(InterstitialManager.class, "interstitialDialog")
+                .set(spyInterstitialManager, mockAdInterstitialDialog);
+
+        spyInterstitialManager.destroy();
+
+        verify(mockAdInterstitialDialog).cleanup();
+        assertNull(WhiteBox.field(InterstitialManager.class, "interstitialDialog").get(spyInterstitialManager));
     }
 
     @Test

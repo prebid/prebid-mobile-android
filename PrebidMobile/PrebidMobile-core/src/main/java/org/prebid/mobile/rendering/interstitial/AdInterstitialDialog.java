@@ -17,9 +17,11 @@
 package org.prebid.mobile.rendering.interstitial;
 
 import android.annotation.SuppressLint;
+import android.app.Activity;
 import android.app.Fragment;
 import android.app.FragmentManager;
 import android.content.Context;
+import android.os.Build;
 import android.os.CountDownTimer;
 import android.os.Handler;
 import android.os.Looper;
@@ -51,6 +53,8 @@ public class AdInterstitialDialog extends AdBaseDialog {
     private RewardedCustomTimer timer;
     @Nullable
     private FragmentManager.FragmentLifecycleCallbacks lifecycleListener;
+    private final Handler closeButtonHandler = new Handler(Looper.getMainLooper());
+    private boolean closed;
 
     /**
      * @param context                  activity context.
@@ -108,6 +112,17 @@ public class AdInterstitialDialog extends AdBaseDialog {
         cleanup();
     }
 
+    @Override
+    public void cleanup() {
+        closed = true;
+        // The reward timer, its lifecycle listener and a scheduled close button of a closed ad must not outlive it.
+        // The listener re-created the timer whenever a fragment of the app started, and the timer then fired on the
+        // dismissed ad, which with autoclose closes it a second time.
+        destroyRewardedListeners();
+        closeButtonHandler.removeCallbacksAndMessages(null);
+        super.cleanup();
+    }
+
 
     @VisibleForTesting
     protected void setUpCloseButtonTask() {
@@ -147,9 +162,13 @@ public class AdInterstitialDialog extends AdBaseDialog {
     }
 
     protected void scheduleCloseButtonDisplaying(int closeButtonDelay, boolean autoClose) {
+        // A publisher's reward callback can destroy the ad before the reward timer returns here.
+        if (closed) {
+            return;
+        }
+
         LogUtil.debug(TAG, "Scheduled close button displaying in " + closeButtonDelay + "ms with autoclose " + autoClose);
-        Handler handler = new Handler(Looper.getMainLooper());
-        handler.postDelayed(new DisplayCloseButtonRunnable(this, autoClose), closeButtonDelay);
+        closeButtonHandler.postDelayed(new DisplayCloseButtonRunnable(this, autoClose), closeButtonDelay);
         destroyRewardedListeners();
     }
 
@@ -165,14 +184,22 @@ public class AdInterstitialDialog extends AdBaseDialog {
     }
 
     private void setBackgroundListener() {
+        // FragmentManager lifecycle callbacks exist from API 26. Below it the reward timer keeps running in the
+        // background.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            return;
+        }
+
         try {
-            FragmentManager fragmentManager = getActivity().getFragmentManager();
+            Activity activity = getActivity();
+            FragmentManager fragmentManager = activity != null ? activity.getFragmentManager() : null;
             if (fragmentManager == null) {
                 return;
             }
 
-            lifecycleListener = createLifecycleListener();
-            fragmentManager.registerFragmentLifecycleCallbacks(lifecycleListener, true);
+            FragmentManager.FragmentLifecycleCallbacks listener = createLifecycleListener();
+            fragmentManager.registerFragmentLifecycleCallbacks(listener, true);
+            lifecycleListener = listener;
         } catch (Throwable e) {
             LogUtil.error(TAG, "Can't set up lifecycle listener for background rewarded tracking.");
         }
@@ -194,12 +221,20 @@ public class AdInterstitialDialog extends AdBaseDialog {
     }
 
     private void destroyRewardedListeners() {
-        FragmentManager fragmentManager = getActivity().getFragmentManager();
-        if (fragmentManager != null && lifecycleListener != null) {
-            fragmentManager.unregisterFragmentLifecycleCallbacks(lifecycleListener);
+        if (lifecycleListener != null) {
+            Activity activity = getActivity();
+            if (activity != null) {
+                try {
+                    activity.getFragmentManager().unregisterFragmentLifecycleCallbacks(lifecycleListener);
+                } catch (Throwable e) {
+                    LogUtil.error(TAG, "Can't remove the lifecycle listener for background rewarded tracking.");
+                }
+            }
+            lifecycleListener = null;
         }
 
         if (timer != null) {
+            timer.cancel();
             timer = null;
         }
     }
@@ -220,6 +255,7 @@ public class AdInterstitialDialog extends AdBaseDialog {
                 super.onFragmentStarted(fm, f);
 
                 if (timer != null) {
+                    timer.cancel();
                     timer = timer.copy();
                     timer.start();
                 }
@@ -229,11 +265,12 @@ public class AdInterstitialDialog extends AdBaseDialog {
 
     private static class RewardedCustomTimer extends CountDownTimer {
 
-        long lastTime = -1;
+        long lastTime;
         Runnable onFinish;
 
         public RewardedCustomTimer(long millisInFuture, Runnable onFinish) {
             super(millisInFuture, 1000);
+            lastTime = millisInFuture;
             this.onFinish = onFinish;
 
             LogUtil.debug("RewardedCustomTimer", "Created new timer with " + millisInFuture);

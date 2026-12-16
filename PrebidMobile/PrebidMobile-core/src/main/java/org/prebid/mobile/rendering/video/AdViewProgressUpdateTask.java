@@ -22,6 +22,7 @@ import android.os.Looper;
 import android.util.Log;
 import android.view.View;
 import androidx.annotation.Nullable;
+import androidx.annotation.VisibleForTesting;
 import org.prebid.mobile.LogUtil;
 import org.prebid.mobile.api.exceptions.AdException;
 import org.prebid.mobile.configuration.AdUnitConfiguration;
@@ -87,41 +88,7 @@ public class AdViewProgressUpdateTask extends AsyncTask<Void, Long, Void> {
                         final View creativeView = creativeViewWeakReference.get();
                         if (creativeView instanceof VideoCreativeView) {
 
-                            mainHandler.post(() -> {
-
-                                try {
-                                    VideoCreativeView videoCreativeView = (VideoCreativeView) creativeView;
-                                    VideoPlayerView videoView = videoCreativeView.getVideoPlayerView();
-                                    if (videoView != null) {
-                                        // If the new current value is 0 while the old current value is > 0,
-                                        // it means the video has ended so set the new current to the duration
-                                        // to end the AsyncTask
-                                        long videoPlayerPosition = videoView.getCurrentPosition();
-
-                                        if (vastTagDuration != -1 && videoPlayerPosition >= vastTagDuration) {
-                                            LogUtil.debug(
-                                                    VideoCreativeView.class.getName(),
-                                                    "VAST duration reached, video interrupted. VAST duration:" + vastTagDuration + " ms, Video duration: " + videoDuration + " ms"
-                                            );
-                                            videoView.forceStop();
-                                        }
-
-                                        if (autoCloseTime != null && videoPlayerPosition >= autoCloseTime) {
-                                            LogUtil.debug("Auto close time reached. Auto close time: " + autoCloseTime + " ms");
-                                            videoView.forceStop();
-                                        }
-
-                                        if (videoPlayerPosition == 0 && current > 0) {
-                                            current = videoDuration;
-                                        } else {
-                                            current = videoPlayerPosition;
-                                        }
-                                    }
-                                }
-                                catch (Exception e) {
-                                    LogUtil.error(TAG, "Getting currentPosition from VideoCreativeView  failed: " + Log.getStackTraceString(e));
-                                }
-                            });
+                            mainHandler.post(() -> updatePosition((VideoCreativeView) creativeView));
                         }
 
                         try {
@@ -143,6 +110,56 @@ public class AdViewProgressUpdateTask extends AsyncTask<Void, Long, Void> {
             LogUtil.error(TAG, "Failed to update video progress: " + Log.getStackTraceString(e));
         }
         return null;
+    }
+
+    /**
+     * Reads the player position on the main thread, and stops the video at the VAST duration or at the autoclose
+     * time.
+     */
+    @VisibleForTesting
+    void updatePosition(VideoCreativeView videoCreativeView) {
+        // A position check posted before killUpdateTask() can still run after it, and must not stop the video again.
+        if (isCancelled()) {
+            return;
+        }
+
+        try {
+            VideoPlayerView videoView = videoCreativeView.getVideoPlayerView();
+            if (videoView == null) {
+                return;
+            }
+
+            long videoPlayerPosition = videoView.getCurrentPosition();
+
+            if (vastTagDuration != -1 && videoPlayerPosition >= vastTagDuration) {
+                LogUtil.debug(
+                        VideoCreativeView.class.getName(),
+                        "VAST duration reached, video interrupted. VAST duration:" + vastTagDuration + " ms, Video duration: " + videoDuration + " ms"
+                );
+                // forceStop() completes the video and kills this task, so the autoclose check below must not
+                // stop it a second time.
+                videoView.forceStop();
+                return;
+            }
+
+            if (autoCloseTime != null && videoPlayerPosition >= autoCloseTime) {
+                LogUtil.debug("Auto close time reached. Auto close time: " + autoCloseTime + " ms");
+                videoView.forceStop();
+                return;
+            }
+
+            // If the new current value is 0 while the old current value is > 0,
+            // it means the video has ended so set the new current to the duration
+            // to end the AsyncTask
+            if (videoPlayerPosition == 0 && current > 0) {
+                current = videoDuration;
+            } else {
+                current = videoPlayerPosition;
+            }
+        }
+        catch (Exception e) {
+            LogUtil.error(TAG, "Getting currentPosition from VideoCreativeView  failed: " + Log.getStackTraceString(e));
+        }
     }
 
     @Override

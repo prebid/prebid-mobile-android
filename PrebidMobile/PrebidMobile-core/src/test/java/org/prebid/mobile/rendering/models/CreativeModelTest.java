@@ -21,6 +21,7 @@ import org.junit.runner.RunWith;
 import org.prebid.mobile.configuration.AdUnitConfiguration;
 import org.prebid.mobile.rendering.networking.tracking.TrackingManager;
 import org.prebid.mobile.rendering.video.OmEventTracker;
+import org.prebid.mobile.rendering.video.VideoAdEvent;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.annotation.Config;
 
@@ -65,6 +66,36 @@ public class CreativeModelTest {
         creativeModel.trackDisplayAdEvent(TrackingEvent.Events.IMPRESSION);
         verify(mockTrackingManager, times(1)).fireEventTrackingImpressionURLs(any());
         verify(mockOmEventTracker, times(1)).trackOmHtmlAdEvent(TrackingEvent.Events.IMPRESSION);
+    }
+
+    // R9 in #1090: the end card shares the OM session of its video, which has already sent the impression.
+    @Test
+    public void endCardImpression_firesItsUrlsButNoOmImpression() {
+        TrackingManager mockTrackingManager = mock(TrackingManager.class);
+        OmEventTracker mockOmEventTracker = mock(OmEventTracker.class);
+        CreativeModel endCardModel = new CreativeModel(mockTrackingManager, mockOmEventTracker, new AdUnitConfiguration());
+        endCardModel.setHasEndCard(true);
+        ArrayList<String> urls = new ArrayList<>();
+        urls.add("https://example.com/impression");
+        endCardModel.registerTrackingEvent(TrackingEvent.Events.IMPRESSION, urls);
+
+        endCardModel.trackDisplayAdEvent(TrackingEvent.Events.IMPRESSION);
+        endCardModel.trackDisplayAdEvent(TrackingEvent.Events.LOADED);
+
+        verify(mockTrackingManager).fireEventTrackingImpressionURLs(urls);
+        verifyNoInteractions(mockOmEventTracker);
+    }
+
+    @Test
+    public void endCardClick_isTrackedAsAVideoClick() {
+        OmEventTracker mockOmEventTracker = mock(OmEventTracker.class);
+        CreativeModel endCardModel = new CreativeModel(mock(TrackingManager.class), mockOmEventTracker, new AdUnitConfiguration());
+        endCardModel.setHasEndCard(true);
+
+        endCardModel.trackDisplayAdEvent(TrackingEvent.Events.CLICK);
+
+        verify(mockOmEventTracker).trackOmVideoAdEvent(VideoAdEvent.Event.AD_CLICK);
+        verify(mockOmEventTracker, never()).trackOmHtmlAdEvent(any());
     }
 
     @Test
