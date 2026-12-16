@@ -31,7 +31,6 @@ import com.google.android.gms.ads.nativead.NativeCustomFormatAd;
 
 import junit.framework.Assert;
 
-import org.junit.After;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.prebid.mobile.CacheManager;
@@ -50,11 +49,6 @@ import java.util.HashMap;
 public class GamUtilsTest {
 
     public static final String KEY_IS_PREBID = "isPrebid";
-
-    @After
-    public void cleanup() {
-        GamUtils.RESERVED_KEYS.clear();
-    }
 
     @Test
     public void didPrebidWin_customTemplate_adIsNullOrNoEvents_ReturnFalse() {
@@ -107,7 +101,7 @@ public class GamUtilsTest {
     }
 
     @Test
-    public void prepare_AddReservedKeys() {
+    public void prepare_appliesKeywordsExceptTheLocalCacheId() {
         final AdManagerAdRequest publisherAdRequest = new AdManagerAdRequest.Builder().build();
         Bundle extras = new Bundle();
         extras.putString("key1", "param1");
@@ -149,7 +143,6 @@ public class GamUtilsTest {
 
     @Test
     public void prepareWithOnlyTheCacheIdInExtras_keepsTheTargetingOfTheRequest() {
-        GamUtils.RESERVED_KEYS.add("hb_pb");
         AdManagerAdRequest request = new AdManagerAdRequest.Builder().addCustomTargeting("hb_pb", "0.50").build();
         Bundle extras = new Bundle();
         extras.putString(NativeAdUnit.BUNDLE_KEY_CACHE_ID, "cache");
@@ -157,6 +150,30 @@ public class GamUtilsTest {
         GamUtils.prepare(request, extras);
 
         assertEquals("0.50", request.getCustomTargeting().getString("hb_pb"));
+    }
+
+    @Test
+    public void prepareWithEmptyExtras_removesOnlyTargetingStillOwnedByTheHelper() {
+        AdManagerAdRequest request = new AdManagerAdRequest.Builder()
+                .addCustomTargeting("hb_pb", "0.50")
+                .addCustomTargeting("publisher_key", "value")
+                .build();
+        Bundle extras = new Bundle();
+        extras.putString("hb_pb", "1.00");
+        extras.putString("hb_cache_id", "old-bid");
+        extras.putString("hb_bidder", "old-bidder");
+        GamUtils.prepare(request, extras);
+
+        Bundle targeting = request.getCustomTargeting();
+        assertEquals("1.00", targeting.getString("hb_pb"));
+        assertEquals("old-bid", targeting.getString("hb_cache_id"));
+        targeting.putString("hb_bidder", "original-api-bidder");
+        GamUtils.prepare(request, new Bundle());
+
+        assertEquals("0.50", targeting.getString("hb_pb"));
+        assertFalse(targeting.containsKey("hb_cache_id"));
+        assertEquals("original-api-bidder", targeting.getString("hb_bidder"));
+        assertEquals("value", targeting.getString("publisher_key"));
     }
 
     @Test
