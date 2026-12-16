@@ -22,9 +22,11 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotSame;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
 import org.junit.Before;
@@ -34,6 +36,7 @@ import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
 import org.prebid.mobile.api.data.AdFormat;
 import org.prebid.mobile.api.data.AdUnitFormat;
+import org.prebid.mobile.api.original.OnFetchDemandResult;
 import org.prebid.mobile.configuration.AdUnitConfiguration;
 import org.prebid.mobile.reflection.AdUnitReflection;
 import org.prebid.mobile.reflection.Reflection;
@@ -50,10 +53,12 @@ import org.prebid.mobile.testutils.BaseSetup;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
+import org.robolectric.shadows.ShadowLooper;
 
 import java.util.Arrays;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = BaseSetup.testSDK)
@@ -97,6 +102,27 @@ public class AdUnitSuccessorTest {
             // that is still in flight, so it is not destroyed, but it must not refresh again.
             verify(mockBidLoader).stopRefresh();
             verify(mockBidLoader, never()).destroy();
+        });
+    }
+
+    @Test
+    public void testFetchDemandTwiceThenDestroyLeavesNoRefreshRunning() {
+        withFetchDemandPreconditions(() -> {
+            AdUnit adUnit = new BannerAdUnit(testConfigId, width, height);
+            adUnit.setAutoRefreshInterval(30);
+            OnFetchDemandResult firstListener = mock(OnFetchDemandResult.class);
+            OnFetchDemandResult secondListener = mock(OnFetchDemandResult.class);
+
+            // Real loaders: with the SDK uninitialized each load fails at once and, like any
+            // finished load, schedules the next refresh, so the timers run without a network.
+            adUnit.fetchDemand(firstListener);
+            adUnit.fetchDemand(secondListener);
+            adUnit.destroy();
+            ShadowLooper.idleMainLooper(3 * 30, TimeUnit.SECONDS);
+
+            // Each listener heard only its own fetch: no loader refreshed after destroy().
+            verify(firstListener, times(1)).onComplete(any());
+            verify(secondListener, times(1)).onComplete(any());
         });
     }
 
