@@ -25,6 +25,8 @@ import com.google.android.gms.ads.admanager.AdManagerAdRequest
 import com.google.android.gms.ads.rewarded.RewardedAd
 import com.google.android.gms.ads.rewarded.RewardedAdLoadCallback
 import org.prebid.mobile.RewardedVideoAdUnit
+import org.prebid.mobile.Signals
+import org.prebid.mobile.VideoParameters
 import org.prebid.mobile.renderingtestapp.R
 import org.prebid.mobile.renderingtestapp.plugplay.bidding.base.BaseBidRewardedFragment
 import org.prebid.mobile.renderingtestapp.widgets.EventCounterView
@@ -50,7 +52,15 @@ class GamOriginalRewardedVideoFragment : BaseBidRewardedFragment() {
     private fun createAd() {
         val builder = AdManagerAdRequest.Builder()
         adUnit = RewardedVideoAdUnit(configId)
+        // The Original API sends only the video parameters the app sets, and OpenRTB requires mimes
+        adUnit?.videoParameters = VideoParameters(listOf("video/mp4")).apply {
+            protocols = listOf(Signals.Protocols.VAST_2_0)
+            playbackMethod = listOf(Signals.PlaybackMethod.AutoPlaySoundOff)
+            plcmt = Signals.Plcmt.Interstitial
+        }
         adUnit?.fetchDemand(builder) {
+            // The screen was closed during the auction.
+            if (view == null) return@fetchDemand
             val request = builder.build()
             RewardedAd.load(
                 requireContext(),
@@ -58,10 +68,16 @@ class GamOriginalRewardedVideoFragment : BaseBidRewardedFragment() {
                 request,
                 object : RewardedAdLoadCallback() {
                     override fun onAdLoaded(rewardedAd: RewardedAd) {
+                        if (view == null) return
+                        rewardedAd.fullScreenContentCallback = createGamFullScreenContentCallback(
+                            TAG,
+                            onDisplayed = { events.displayed(true) },
+                            onClosed = { events.closed(true) },
+                            onClicked = { events.clicked(true) },
+                            onFailedToShow = { events.failed(true) }
+                        )
                         displayAdCallback = {
-                            rewardedAd.show(
-                                requireActivity()
-                            ) { }
+                            rewardedAd.show(requireActivity()) { events.reward(true) }
                         }
                         Log.d(TAG, "onAdLoaded() called with: reward = [${rewardedAd.rewardItem}]")
                         events.loaded(true)
@@ -70,6 +86,7 @@ class GamOriginalRewardedVideoFragment : BaseBidRewardedFragment() {
                     }
 
                     override fun onAdFailedToLoad(loadAdError: LoadAdError) {
+                        if (view == null) return
                         Log.d(TAG, "onAdFailed() called with: exception = [$loadAdError]")
                         events.failed(true)
                         binding.btnLoad.isEnabled = true
@@ -92,6 +109,14 @@ class GamOriginalRewardedVideoFragment : BaseBidRewardedFragment() {
                 displayAdCallback?.invoke()
             }
         }
+    }
+
+    override fun onDestroyView() {
+        super.onDestroyView()
+        // Stops the auto-refresh of the ad unit and drops the ad of a closed screen.
+        adUnit?.destroy()
+        adUnit = null
+        displayAdCallback = null
     }
 
 }

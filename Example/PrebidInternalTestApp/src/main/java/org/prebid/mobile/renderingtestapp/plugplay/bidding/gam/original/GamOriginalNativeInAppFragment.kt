@@ -20,7 +20,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import org.prebid.mobile.*
 import org.prebid.mobile.addendum.AdViewUtils
-import org.prebid.mobile.eventhandlers.utils.GamUtils
 import org.prebid.mobile.renderingtestapp.R
 import org.prebid.mobile.renderingtestapp.plugplay.bidding.ppm.PpmNativeFragment
 import org.prebid.mobile.renderingtestapp.utils.loadImage
@@ -58,18 +57,14 @@ class GamOriginalNativeInAppFragment : PpmNativeFragment() {
                 adLoader!!.loadAd(adRequest)
                 return@fetchDemand
             }
-            GamUtils.prepare(adRequest, extras)
+            // fetchDemand() has already put the Prebid targeting into the request
             events.fetchDemandSuccess(true)
             adLoader!!.loadAd(adRequest)
         }
     }
 
-    private fun inflatePrebidNativeAd(
-        ad: PrebidNativeAd,
-        wrapper: ViewGroup
-    ) {
-        val nativeContainer = View.inflate(wrapper.context, R.layout.lyt_native_ad, null)
-
+    // The ad goes into the native views of this screen's own layout.
+    private fun inflatePrebidNativeAd(ad: PrebidNativeAd) {
         loadImage(binding.ivNativeIcon, ad.iconUrl)
         binding.tvNativeTitle.text = ad.title
         loadImage(binding.ivNativeMain, ad.imageUrl)
@@ -78,7 +73,7 @@ class GamOriginalNativeInAppFragment : PpmNativeFragment() {
         binding.btnNativeAction.isEnabled = true
 
         ad.registerView(
-            nativeContainer,
+            binding.adContainer,
             Lists.newArrayList(
                 binding.ivNativeIcon,
                 binding.ivNativeMain,
@@ -89,8 +84,6 @@ class GamOriginalNativeInAppFragment : PpmNativeFragment() {
             ),
             SafeNativeListener(events)
         )
-
-        binding.adContainer.addView(nativeContainer)
     }
 
     private fun createAdLoader(
@@ -110,17 +103,19 @@ class GamOriginalNativeInAppFragment : PpmNativeFragment() {
                 Log.d(TAG, "Custom ad loaded")
                 AdViewUtils.findNative(nativeCustomTemplateAd!!, object : PrebidNativeAdListener {
                     override fun onPrebidNativeLoaded(ad: PrebidNativeAd) {
-                        inflatePrebidNativeAd(ad, wrapper)
+                        inflatePrebidNativeAd(ad)
                         Log.d(TAG, "onPrebidNativeLoaded: ")
                         events.getNativeAdResultSuccess(true)
                     }
 
                     override fun onPrebidNativeNotFound() {
                         Log.e(TAG, "onPrebidNativeNotFound")
+                        events.getNativeAdResultFailure(true)
                     }
 
                     override fun onPrebidNativeNotValid() {
                         Log.e(TAG, "onPrebidNativeNotValid")
+                        events.getNativeAdResultFailure(true)
                     }
                 })
             }
@@ -135,7 +130,8 @@ class GamOriginalNativeInAppFragment : PpmNativeFragment() {
             .withAdListener(object : AdListener() {
                 override fun onAdFailedToLoad(loadAdError: LoadAdError) {
                     super.onAdFailedToLoad(loadAdError)
-                    Log.e(TAG, "DFP onAdFailedToLoad")
+                    Log.e(TAG, "GAM onAdFailedToLoad: $loadAdError")
+                    events.getNativeAdResultFailure(true)
                 }
             })
             .build()
