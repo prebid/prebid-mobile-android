@@ -36,5 +36,8 @@ class PpmBannerCreativeFactoryFragment : PpmBannerFragment() {
     override fun onDestroy() {
         super.onDestroy()
         PrebidMobile.setPrebidServerAccountId(getString(R.string.prebid_account_id_prod))
+        // The timeouts this account's responses send through sdkconfiguration apply to every later ad in the
+        // process. Drop them, or the examples opened after this one fail with "Creative factory Timeout".
+        PrebidMobile.setPbsConfig(null)
     }
 }

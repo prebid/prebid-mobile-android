@@ -168,8 +168,8 @@ public class Transaction {
     }
 
     private void stopOmAdSession() {
+        // Already stopped by an earlier destroy(), or there is none because OM SDK isn't active.
         if (omAdSessionManager == null) {
-            LogUtil.error(TAG, "Failed to stopOmAdSession. OmAdSessionManager is null");
             return;
         }
 

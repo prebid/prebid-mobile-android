@@ -350,7 +350,13 @@ public class OmAdSessionManager {
      */
     public void stopAdSession() {
         if (adSession == null) {
-            logNoSession("Failed to stopAdSession. adSession is null");
+            if (measurementSkipped) {
+                logNoSession("Failed to stopAdSession. adSession is null");
+            } else {
+                // Not an error: the ad failed before it was shown (e.g. a creative factory timeout), or the
+                // session was already stopped.
+                LogUtil.debug(TAG, "stopAdSession: there is no ad session to stop");
+            }
             return;
         }
         adSession.finish();

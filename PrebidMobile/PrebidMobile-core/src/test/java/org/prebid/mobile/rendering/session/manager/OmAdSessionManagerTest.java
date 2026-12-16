@@ -224,6 +224,15 @@ public class OmAdSessionManagerTest {
         assertEquals(0, countLogs(LogUtil.DEBUG, "Open Measurement was skipped"));
     }
 
+    // An ad that fails before it is shown (#1093) is destroyed without a session. Stopping it is not an error.
+    @Test
+    public void stopAdSessionWithoutSession_logsDebugNotError() {
+        omAdSessionManager.stopAdSession();
+
+        assertNoErrors();
+        assertEquals(1, countLogs(LogUtil.DEBUG, "there is no ad session to stop"));
+    }
+
     @Test
     public void initVideoAdSession_withVerificationsAfterSkippedAd_resetsSkipFlag() throws Exception {
         omAdSessionManager.initVideoAdSession(null, null);
