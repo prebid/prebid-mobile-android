@@ -31,10 +31,12 @@ import static org.mockito.Mockito.verify;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
 import org.prebid.mobile.api.data.AdFormat;
 import org.prebid.mobile.api.data.AdUnitFormat;
+import org.prebid.mobile.api.data.BidInfo;
 import org.prebid.mobile.api.original.OnFetchDemandResult;
 import org.prebid.mobile.configuration.AdUnitConfiguration;
 import org.prebid.mobile.reflection.AdUnitReflection;
@@ -58,6 +60,7 @@ import java.util.Arrays;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = BaseSetup.testSDK)
@@ -130,10 +133,14 @@ public class AdUnitSuccessorTest {
         withFetchDemandPreconditions(() -> {
             AdUnit adUnit = new BannerAdUnit(testConfigId, width, height);
             adUnit.setAutoRefreshInterval(30);
-            adUnit.fetchDemand(bidInfo -> {});
+            OnFetchDemandResult listener = mock(OnFetchDemandResult.class);
+            adUnit.fetchDemand(listener);
             BidLoader bidLoader = AdUnitReflection.getBidLoader(adUnit);
             RefreshTimerTask mockTimerTask = mock(RefreshTimerTask.class);
             WhiteBox.setInternalState(bidLoader, "refreshTimerTask", mockTimerTask);
+            // The uninitialized SDK ended that load at once. Put a request in flight again, or the
+            // loader drops the response below without reaching the refresh timer.
+            WhiteBox.setInternalState(bidLoader, "currentlyLoading", new AtomicBoolean(true));
 
             // The app stops refresh while the bid request is still in flight
             adUnit.stopAutoRefresh();
@@ -142,6 +149,9 @@ public class AdUnitSuccessorTest {
             ResponseHandler responseHandler = Reflection.getFieldOf(bidLoader, "responseHandler");
             responseHandler.onResponse(result);
 
+            ArgumentCaptor<BidInfo> bidInfo = ArgumentCaptor.forClass(BidInfo.class);
+            verify(listener, times(2)).onComplete(bidInfo.capture());
+            assertEquals("The response still reaches the app", ResultCode.SUCCESS, bidInfo.getValue().getResultCode());
             verify(mockTimerTask, never()).scheduleRefreshTask(anyInt());
         });
     }
