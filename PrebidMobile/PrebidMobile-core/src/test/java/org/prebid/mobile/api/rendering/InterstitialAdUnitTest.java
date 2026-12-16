@@ -151,7 +151,20 @@ public class InterstitialAdUnitTest {
         assertNotNull(interstitialAdUnit);
         assertTrue(eventHandler instanceof StandaloneInterstitialEventHandler);
         assertNotNull(bidLoader);
-        assertEquals(EnumSet.of(AdFormat.INTERSTITIAL, AdFormat.VAST), interstitialAdUnit.config.getAdFormats());
+        // Video only: no display format, so no banner in the request, but still full screen (imp.instl = 1).
+        assertEquals(EnumSet.of(AdFormat.VAST), interstitialAdUnit.config.getAdFormats());
+        assertTrue(interstitialAdUnit.config.isFullScreen());
+    }
+
+    @Test
+    public void createInterstitialAdUnitWithoutFormats_RequestsADisplayInterstitial() {
+        InterstitialAdUnit interstitialAdUnit = new InterstitialAdUnit(
+                context,
+                CONFIGURATION_ID,
+                EnumSet.noneOf(AdUnitFormat.class)
+        );
+
+        assertEquals(EnumSet.of(AdFormat.INTERSTITIAL), interstitialAdUnit.config.getAdFormats());
     }
 
     @Test

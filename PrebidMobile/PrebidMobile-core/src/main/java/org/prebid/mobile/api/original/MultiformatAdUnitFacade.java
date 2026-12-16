@@ -74,6 +74,8 @@ class MultiformatAdUnitFacade extends AdUnit {
     private void setConfigurationBasedOnRequest(
             @NonNull PrebidRequest request
     ) {
+        // imp.instl, also for a video-only request. PrebidRequest.setRewarded(true) makes the request interstitial too.
+        configuration.setFullScreen(request.isInterstitial());
 
         BannerParameters bannerParameters = request.getBannerParameters();
         if (bannerParameters != null) {

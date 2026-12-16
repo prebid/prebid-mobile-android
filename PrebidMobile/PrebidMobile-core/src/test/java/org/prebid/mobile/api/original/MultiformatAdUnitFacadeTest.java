@@ -3,6 +3,7 @@ package org.prebid.mobile.api.original;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import org.assertj.core.util.Lists;
@@ -194,6 +195,34 @@ public class MultiformatAdUnitFacadeTest {
                 new HashSet<>(Arrays.asList(new AdSize(300, 250))),
                 Matchers.equalTo(configurationSizes)
         );
+    }
+
+    @Test
+    public void configuration_videoOnlyInterstitialOrRewarded_isFullScreenWithoutADisplayFormat() {
+        PrebidRequest interstitial = new PrebidRequest();
+        interstitial.setInterstitial(true);
+        interstitial.setVideoParameters(new VideoParameters(Lists.newArrayList("video/mp4")));
+        PrebidRequest rewarded = new PrebidRequest();
+        rewarded.setRewarded(true);
+        rewarded.setVideoParameters(new VideoParameters(Lists.newArrayList("video/mp4")));
+
+        for (PrebidRequest request : Arrays.asList(interstitial, rewarded)) {
+            AdUnitConfiguration configuration = new MultiformatAdUnitFacade(configId, request).getConfiguration();
+
+            assertEquals(EnumSet.of(AdFormat.VAST), configuration.getAdFormats());
+            assertTrue(configuration.isFullScreen());
+        }
+    }
+
+    @Test
+    public void configuration_notInterstitial_isNotFullScreen() {
+        PrebidRequest request = new PrebidRequest();
+        request.setBannerParameters(new BannerParameters());
+        request.setVideoParameters(new VideoParameters(Lists.newArrayList("video/mp4")));
+
+        AdUnitConfiguration configuration = new MultiformatAdUnitFacade(configId, request).getConfiguration();
+
+        assertFalse(configuration.isFullScreen());
     }
 
     @Test

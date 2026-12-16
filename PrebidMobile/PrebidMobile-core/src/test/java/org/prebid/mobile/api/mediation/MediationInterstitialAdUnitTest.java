@@ -17,6 +17,8 @@
 package org.prebid.mobile.api.mediation;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.assertNull;
 import static org.mockito.Mockito.mock;
 
 import android.app.Activity;
@@ -29,6 +31,7 @@ import org.junit.runner.RunWith;
 import org.prebid.mobile.AdSize;
 import org.prebid.mobile.PrebidMobile;
 import org.prebid.mobile.ResultCode;
+import org.prebid.mobile.Signals;
 import org.prebid.mobile.api.data.BidInfo;
 import org.prebid.mobile.api.data.AdFormat;
 import org.prebid.mobile.api.data.AdUnitFormat;
@@ -37,6 +40,9 @@ import org.prebid.mobile.configuration.AdUnitConfiguration;
 import org.prebid.mobile.reflection.sdk.PrebidMobileReflection;
 import org.prebid.mobile.rendering.bidding.config.MockMediationUtils;
 import org.prebid.mobile.rendering.bidding.loader.BidLoader;
+import org.prebid.mobile.rendering.models.openrtb.bidRequests.Imp;
+import org.prebid.mobile.rendering.networking.parameters.AdRequestInput;
+import org.prebid.mobile.rendering.networking.parameters.BasicParameterBuilder;
 import org.prebid.mobile.test.utils.WhiteBox;
 import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
@@ -87,6 +93,29 @@ public class MediationInterstitialAdUnitTest {
         assertEquals(EnumSet.of(AdFormat.INTERSTITIAL), mediationInterstitialAdUnit.adUnitConfig.getAdFormats());
     }
 
+    // #1092: it was sent with instl = 0
+    @Test
+    public void videoOnly_RequestedAsAnInterstitialVideo() {
+        MediationInterstitialAdUnit adUnit = new MediationInterstitialAdUnit(
+            context,
+            "config",
+            EnumSet.of(AdUnitFormat.VIDEO),
+            new MockMediationUtils()
+        );
+
+        Imp imp = buildImp(adUnit.adUnitConfig);
+
+        assertEquals(Integer.valueOf(1), imp.instl);
+        assertNull(imp.banner);
+        assertEquals(Integer.valueOf(Signals.Plcmt.Interstitial.getValue()), imp.video.plcmt);
+    }
+
+    private Imp buildImp(AdUnitConfiguration config) {
+        AdRequestInput adRequestInput = new AdRequestInput();
+        new BasicParameterBuilder(config, context.getResources(), true).appendBuilderParameters(adRequestInput);
+        return adRequestInput.getBidRequest().getImp().get(0);
+    }
+
     @Test
     public void whenConstructorAndAdUnitFormatVideo_AdUnitIdentifierTypeVideo() {
         mediationInterstitialAdUnit = new MediationInterstitialAdUnit(
@@ -96,6 +125,8 @@ public class MediationInterstitialAdUnitTest {
             new MockMediationUtils()
         );
         assertEquals(EnumSet.of(AdFormat.VAST), mediationInterstitialAdUnit.adUnitConfig.getAdFormats());
+        // Still full screen without a display format: imp.instl = 1
+        assertTrue(mediationInterstitialAdUnit.adUnitConfig.isFullScreen());
     }
 
     @Test

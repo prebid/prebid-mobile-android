@@ -180,7 +180,9 @@ public class AdUnitSuccessorTest {
         AdUnitConfiguration configuration = (AdUnitConfiguration) adUnit.getConfiguration();
 
         assertEquals(testConfigId, configuration.getConfigId());
-        assertEquals(EnumSet.of(AdFormat.INTERSTITIAL, AdFormat.VAST), configuration.getAdFormats());
+        // Video only: no banner in the request, still full screen (imp.instl = 1)
+        assertEquals(EnumSet.of(AdFormat.VAST), configuration.getAdFormats());
+        assertTrue(configuration.isFullScreen());
     }
 
     @Test
@@ -188,7 +190,8 @@ public class AdUnitSuccessorTest {
         RewardedVideoAdUnit adUnit = new RewardedVideoAdUnit(testConfigId);
         AdUnitConfiguration configuration = adUnit.getConfiguration();
         assertEquals(testConfigId, configuration.getConfigId());
-        assertEquals(EnumSet.of(AdFormat.INTERSTITIAL, AdFormat.VAST), configuration.getAdFormats());
+        assertEquals(EnumSet.of(AdFormat.VAST), configuration.getAdFormats());
+        assertTrue(configuration.isFullScreen());
     }
 
     @Test
