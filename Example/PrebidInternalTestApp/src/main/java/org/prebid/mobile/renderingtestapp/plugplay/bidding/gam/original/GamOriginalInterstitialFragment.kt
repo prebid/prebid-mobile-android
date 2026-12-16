@@ -37,6 +37,7 @@ open class GamOriginalInterstitialFragment : BaseBidInterstitialFragment() {
         private const val TAG = "GamOriginalInterstitial"
     }
 
+    private var adUnitFormat = AdUnitFormat.BANNER
     private var adUnit: AdUnit? = null
     private var displayAdCallback: (() -> Unit)? = null
 
@@ -73,21 +74,24 @@ open class GamOriginalInterstitialFragment : BaseBidInterstitialFragment() {
         width: Int,
         height: Int
     ) {
-        adUnit = createAdUnit(adUnitFormat)
-        createAd()
+        this.adUnitFormat = adUnitFormat
     }
 
-    private fun createAd() {
-        val request = AdManagerAdRequest.Builder().build()
-        if (adUnit is InterstitialAdUnit) {
-            adUnit?.setAutoRefreshInterval(refreshDelay)
+    override fun loadAd() {
+        // Each fetch creates its own BidLoader. Destroy the previous ad unit before starting a new refresh loop.
+        adUnit?.destroy()
+        val currentAdUnit = createAdUnit(adUnitFormat)
+        if (currentAdUnit is InterstitialAdUnit) {
+            currentAdUnit.setAutoRefreshInterval(refreshDelay)
         }
-        adUnit?.fetchDemand(request) {
-            // The screen was closed during the auction.
-            if (view == null) return@fetchDemand
+        adUnit = currentAdUnit
+
+        val request = AdManagerAdRequest.Builder().build()
+        currentAdUnit.fetchDemand(request) {
+            if (adUnit !== currentAdUnit || view == null) return@fetchDemand
             val adLoadCallback = object : AdManagerInterstitialAdLoadCallback() {
                 override fun onAdLoaded(adManagerInterstitialAd: AdManagerInterstitialAd) {
-                    if (view == null) return
+                    if (adUnit !== currentAdUnit || view == null) return
                     super.onAdLoaded(adManagerInterstitialAd)
                     Log.d(TAG, "onAdLoaded() called")
                     events.loaded(true)
@@ -106,7 +110,7 @@ open class GamOriginalInterstitialFragment : BaseBidInterstitialFragment() {
                 }
 
                 override fun onAdFailedToLoad(loadAdError: LoadAdError) {
-                    if (view == null) return
+                    if (adUnit !== currentAdUnit || view == null) return
                     super.onAdFailedToLoad(loadAdError)
                     Log.d(TAG, "onAdFailed() called with: exception = [$loadAdError]")
                     events.failed(true)
@@ -128,7 +132,7 @@ open class GamOriginalInterstitialFragment : BaseBidInterstitialFragment() {
             getString(R.string.text_load) -> {
                 binding.btnLoad.isEnabled = false
                 resetEventButtons()
-                createAd()
+                loadAd()
             }
 
             getString(R.string.text_show) -> {
