@@ -1737,7 +1737,7 @@ public class BasicParameterBuilderTest {
     }
 
     @Test
-    public void originalVideoOnlyFullScreenAdUnits_requestOnlyAnInterstitialVideo() throws JSONException {
+    public void originalVideoOnlyFullScreenAdUnits_requestVideoAndKeepFormatTargeting() throws JSONException {
         List<AdUnitConfiguration> configs = Arrays.asList(
                 new InterstitialAdUnit("configId", EnumSet.of(AdUnitFormat.VIDEO)).getConfiguration(),
                 new RewardedVideoAdUnit("configId").getConfiguration()
@@ -1750,7 +1750,7 @@ public class BasicParameterBuilderTest {
             assertNotNull(imp.video);
             assertEquals(Integer.valueOf(1), imp.instl);
             JSONObject targeting = bidRequest.getExt().getJsonObject().getJSONObject("prebid").getJSONObject("targeting");
-            assertFalse("One format: no includeformat", targeting.has("includeformat"));
+            assertTrue(targeting.getBoolean("includeformat"));
         }
     }
 

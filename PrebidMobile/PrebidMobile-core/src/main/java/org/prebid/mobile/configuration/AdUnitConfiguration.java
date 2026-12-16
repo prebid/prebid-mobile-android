@@ -43,6 +43,7 @@ public class AdUnitConfiguration {
     private boolean isOriginalAdUnit = false;
     private boolean hasEndCard = false;
     private boolean isFullScreen = false;
+    private boolean alwaysIncludeFormat;
 
     private int videoSkipOffset = SKIP_OFFSET_NOT_ASSIGNED;
     private int autoRefreshDelayInMillis = 0;
@@ -118,6 +119,7 @@ public class AdUnitConfiguration {
         isOriginalAdUnit = source.isOriginalAdUnit;
         hasEndCard = source.hasEndCard;
         isFullScreen = source.isFullScreen;
+        alwaysIncludeFormat = source.alwaysIncludeFormat;
 
         videoSkipOffset = source.videoSkipOffset;
         autoRefreshDelayInMillis = source.autoRefreshDelayInMillis;
@@ -438,6 +440,15 @@ public class AdUnitConfiguration {
      */
     public boolean isFullScreen() {
         return isFullScreen || isAdType(AdFormat.INTERSTITIAL);
+    }
+
+    /** Retains format targeting for Original API units that historically requested it with a single format. */
+    public void setAlwaysIncludeFormat(boolean alwaysIncludeFormat) {
+        this.alwaysIncludeFormat = alwaysIncludeFormat;
+    }
+
+    public boolean shouldIncludeFormat() {
+        return alwaysIncludeFormat || adFormats.size() > 1;
     }
 
     public void setCloseButtonArea(@FloatRange(from = 0, to = 1.0) double closeButtonArea) {
