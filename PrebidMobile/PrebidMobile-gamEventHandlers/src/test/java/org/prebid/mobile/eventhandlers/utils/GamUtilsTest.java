@@ -31,7 +31,6 @@ import com.google.android.gms.ads.nativead.NativeCustomFormatAd;
 
 import junit.framework.Assert;
 
-import org.junit.After;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.prebid.mobile.CacheManager;
@@ -50,11 +49,6 @@ import java.util.HashMap;
 public class GamUtilsTest {
 
     public static final String KEY_IS_PREBID = "isPrebid";
-
-    @After
-    public void cleanup() {
-        GamUtils.RESERVED_KEYS.clear();
-    }
 
     @Test
     public void didPrebidWin_customTemplate_adIsNullOrNoEvents_ReturnFalse() {
@@ -107,7 +101,7 @@ public class GamUtilsTest {
     }
 
     @Test
-    public void prepare_AddReservedKeys() {
+    public void prepare_appliesKeywordsExceptTheLocalCacheId() {
         final AdManagerAdRequest publisherAdRequest = new AdManagerAdRequest.Builder().build();
         Bundle extras = new Bundle();
         extras.putString("key1", "param1");
@@ -121,6 +115,65 @@ public class GamUtilsTest {
 
         assertEquals(3, actualTargeting.size());
         assertEquals("Bundle[{key1=param1, key2=param2, key3=param3}]", actualTargeting.toString());
+    }
+
+    // R2 in #1094: after any GAM rendering-API ad, an empty extras bundle removed the hb_* targeting that
+    // fetchDemand(adRequest) had just set, and the ad lost its Prebid demand.
+    @Test
+    public void prepareWithEmptyExtras_keepsTheTargetingOfTheRequest() {
+        HashMap<String, String> renderingApiTargeting = new HashMap<>();
+        renderingApiTargeting.put("hb_pb", "0.10");
+        renderingApiTargeting.put("hb_cache_id", "rendering");
+        GamUtils.handleGamCustomTargetingUpdate(new AdManagerAdRequest.Builder().build(), renderingApiTargeting);
+
+        AdManagerAdRequest originalApiRequest = new AdManagerAdRequest.Builder()
+                .addCustomTargeting("hb_pb", "0.50")
+                .addCustomTargeting("hb_cache_id", "original")
+                .addCustomTargeting("publisher_key", "value")
+                .build();
+
+        GamUtils.prepare(originalApiRequest, new Bundle());
+
+        Bundle targeting = originalApiRequest.getCustomTargeting();
+        assertEquals(3, targeting.size());
+        assertEquals("0.50", targeting.getString("hb_pb"));
+        assertEquals("original", targeting.getString("hb_cache_id"));
+        assertEquals("value", targeting.getString("publisher_key"));
+    }
+
+    @Test
+    public void prepareWithOnlyTheCacheIdInExtras_keepsTheTargetingOfTheRequest() {
+        AdManagerAdRequest request = new AdManagerAdRequest.Builder().addCustomTargeting("hb_pb", "0.50").build();
+        Bundle extras = new Bundle();
+        extras.putString(NativeAdUnit.BUNDLE_KEY_CACHE_ID, "cache");
+
+        GamUtils.prepare(request, extras);
+
+        assertEquals("0.50", request.getCustomTargeting().getString("hb_pb"));
+    }
+
+    @Test
+    public void prepareWithEmptyExtras_removesOnlyTargetingStillOwnedByTheHelper() {
+        AdManagerAdRequest request = new AdManagerAdRequest.Builder()
+                .addCustomTargeting("hb_pb", "0.50")
+                .addCustomTargeting("publisher_key", "value")
+                .build();
+        Bundle extras = new Bundle();
+        extras.putString("hb_pb", "1.00");
+        extras.putString("hb_cache_id", "old-bid");
+        extras.putString("hb_bidder", "old-bidder");
+        GamUtils.prepare(request, extras);
+
+        Bundle targeting = request.getCustomTargeting();
+        assertEquals("1.00", targeting.getString("hb_pb"));
+        assertEquals("old-bid", targeting.getString("hb_cache_id"));
+        targeting.putString("hb_bidder", "original-api-bidder");
+        GamUtils.prepare(request, new Bundle());
+
+        assertEquals("0.50", targeting.getString("hb_pb"));
+        assertFalse(targeting.containsKey("hb_cache_id"));
+        assertEquals("original-api-bidder", targeting.getString("hb_bidder"));
+        assertEquals("value", targeting.getString("publisher_key"));
     }
 
     @Test
