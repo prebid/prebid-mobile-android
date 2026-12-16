@@ -54,6 +54,7 @@ public class AdInterstitialDialog extends AdBaseDialog {
     @Nullable
     private FragmentManager.FragmentLifecycleCallbacks lifecycleListener;
     private final Handler closeButtonHandler = new Handler(Looper.getMainLooper());
+    private boolean closed;
 
     /**
      * @param context                  activity context.
@@ -113,6 +114,7 @@ public class AdInterstitialDialog extends AdBaseDialog {
 
     @Override
     public void cleanup() {
+        closed = true;
         // The reward timer, its lifecycle listener and a scheduled close button of a closed ad must not outlive it.
         // The listener re-created the timer whenever a fragment of the app started, and the timer then fired on the
         // dismissed ad, which with autoclose closes it a second time.
@@ -160,6 +162,11 @@ public class AdInterstitialDialog extends AdBaseDialog {
     }
 
     protected void scheduleCloseButtonDisplaying(int closeButtonDelay, boolean autoClose) {
+        // A publisher's reward callback can destroy the ad before the reward timer returns here.
+        if (closed) {
+            return;
+        }
+
         LogUtil.debug(TAG, "Scheduled close button displaying in " + closeButtonDelay + "ms with autoclose " + autoClose);
         closeButtonHandler.postDelayed(new DisplayCloseButtonRunnable(this, autoClose), closeButtonDelay);
         destroyRewardedListeners();
@@ -248,6 +255,7 @@ public class AdInterstitialDialog extends AdBaseDialog {
                 super.onFragmentStarted(fm, f);
 
                 if (timer != null) {
+                    timer.cancel();
                     timer = timer.copy();
                     timer.start();
                 }
@@ -257,11 +265,12 @@ public class AdInterstitialDialog extends AdBaseDialog {
 
     private static class RewardedCustomTimer extends CountDownTimer {
 
-        long lastTime = -1;
+        long lastTime;
         Runnable onFinish;
 
         public RewardedCustomTimer(long millisInFuture, Runnable onFinish) {
             super(millisInFuture, 1000);
+            lastTime = millisInFuture;
             this.onFinish = onFinish;
 
             LogUtil.debug("RewardedCustomTimer", "Created new timer with " + millisInFuture);

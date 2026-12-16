@@ -205,6 +205,45 @@ public class AdInterstitialDialogTest {
     }
 
     @Test
+    @Config(sdk = 30)
+    public void cleanupAfterConsecutiveFragmentStarts_leavesNoRewardTimerRunning() throws Exception {
+        setUpRewardedConfig();
+        adInterstitialDialog.setUpCloseButtonTask();
+        Field timerField = WhiteBox.field(AdInterstitialDialog.class, "timer");
+        CountDownTimer initialTimer = (CountDownTimer) timerField.get(adInterstitialDialog);
+        FragmentManager.FragmentLifecycleCallbacks lifecycleListener = (FragmentManager.FragmentLifecycleCallbacks)
+                WhiteBox.field(AdInterstitialDialog.class, "lifecycleListener").get(adInterstitialDialog);
+        FragmentManager fragmentManager = mock(FragmentManager.class);
+
+        lifecycleListener.onFragmentStarted(fragmentManager, mock(Fragment.class));
+        CountDownTimer firstRestart = (CountDownTimer) timerField.get(adInterstitialDialog);
+        assertFalse(shadowOf(initialTimer).hasStarted());
+        assertTrue(shadowOf(firstRestart).hasStarted());
+
+        lifecycleListener.onFragmentStarted(fragmentManager, mock(Fragment.class));
+        CountDownTimer secondRestart = (CountDownTimer) timerField.get(adInterstitialDialog);
+        assertFalse(shadowOf(firstRestart).hasStarted());
+        assertTrue(shadowOf(secondRestart).hasStarted());
+
+        adInterstitialDialog.cleanup();
+        assertFalse(shadowOf(secondRestart).hasStarted());
+    }
+
+    @Test
+    public void cleanupDuringRewardCallback_preventsAutoCloseFromBeingScheduled() throws Exception {
+        RewardManager rewardManager = setUpRewardedConfig();
+        rewardManager.setRewardListener(adInterstitialDialog::cleanup);
+        adInterstitialDialog.scheduleRewardListener(1000, 1000, true);
+        CountDownTimer timer = (CountDownTimer) WhiteBox.field(AdInterstitialDialog.class, "timer").get(adInterstitialDialog);
+
+        timer.onFinish();
+        ShadowLooper.idleMainLooper(2000, TimeUnit.MILLISECONDS);
+
+        assertTrue(rewardManager.getUserRewardedAlready());
+        verify(mockInterstitialManager, never()).interstitialClosed(any());
+    }
+
+    @Test
     public void cleanupAfterTheCloseButtonWasScheduled_DoesNotCloseTheAdAgain() {
         adInterstitialDialog.scheduleCloseButtonDisplaying(1000, true);
 
@@ -229,12 +268,10 @@ public class AdInterstitialDialogTest {
         when(mockConfig.isRewarded()).thenReturn(true);
         mockProperties.config = mockConfig;
 
-        RewardManager mockRewardManager = mock(RewardManager.class);
-        when(mockRewardManager.getRewardedExt())
-                .thenReturn(new RewardedExt(null, new RewardedCompletionRules(), new RewardedClosingRules()));
-        when(mockConfig.getRewardManager()).thenReturn(mockRewardManager);
+        RewardManager rewardManager = new RewardManager();
+        when(mockConfig.getRewardManager()).thenReturn(rewardManager);
         when(mockInterstitialManager.getInterstitialDisplayProperties()).thenReturn(mockProperties);
-        return mockRewardManager;
+        return rewardManager;
     }
 
     @Test
