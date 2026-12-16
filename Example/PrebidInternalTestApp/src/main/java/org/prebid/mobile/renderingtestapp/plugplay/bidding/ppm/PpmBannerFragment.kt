@@ -18,6 +18,8 @@ package org.prebid.mobile.renderingtestapp.plugplay.bidding.ppm
 
 import android.os.Bundle
 import android.view.View
+import android.view.ViewGroup
+import android.widget.TextView
 import org.prebid.mobile.AdSize
 import org.prebid.mobile.api.exceptions.AdException
 import org.prebid.mobile.api.rendering.BannerView
@@ -35,25 +37,37 @@ open class PpmBannerFragment : AdFragment(), BannerViewListener {
 
     protected var bannerView: BannerView? = null
 
+    /**
+     * Only for the base layout: a subclass with its own layout has another binding class, and this
+     * cast throws for it. This class uses [rootView] instead.
+     */
     protected val binding: FragmentBiddingBannerBinding
         get() = getBinding()
 
-    protected val events by lazy { Events(binding.root) }
+    /** The root of the layout of this fragment or of a subclass, to find the views every banner layout has. */
+    protected val rootView: View
+        get() = checkNotNull(baseBinding).root
+
+    private val btnLoad: View
+        get() = rootView.findViewById(R.id.btnLoad)
+
+    protected val events by lazy { Events(rootView) }
 
     override fun initUi(view: View, savedInstanceState: Bundle?) {
         super.initUi(view, savedInstanceState)
 
-        binding.adIdLabel.text = getString(R.string.label_auid, configId)
-        binding.btnLoad.setOnClickListener {
+        rootView.findViewById<TextView>(R.id.adIdLabel).text = getString(R.string.label_auid, configId)
+        btnLoad.setOnClickListener {
             resetEventButtons()
             it.isEnabled = false
             loadAd()
         }
 
-        binding.btnStopRefresh.setOnClickListener {
+        // Not every banner layout has it
+        rootView.findViewById<View>(R.id.btnStopRefresh)?.setOnClickListener {
             bannerView?.stopRefresh()
             resetEventButtons()
-            binding.btnLoad.isEnabled = true
+            btnLoad.isEnabled = true
         }
     }
 
@@ -65,7 +79,7 @@ open class PpmBannerFragment : AdFragment(), BannerViewListener {
         )
         bannerView?.setAutoRefreshDelay(refreshDelay)
         bannerView?.setBannerListener(this)
-        binding.viewContainer.addView(bannerView)
+        rootView.findViewById<ViewGroup>(R.id.viewContainer).addView(bannerView)
         return bannerView
     }
 
@@ -80,18 +94,18 @@ open class PpmBannerFragment : AdFragment(), BannerViewListener {
     override fun onAdFailed(bannerView: BannerView?, exception: AdException?) {
         resetEventButtons()
         events.failed(true)
-        binding.btnLoad.isEnabled = true
+        btnLoad.isEnabled = true
     }
 
     override fun onAdLoaded(bannerView: BannerView?) {
         resetEventButtons()
         events.loaded(true)
-        binding.btnLoad.isEnabled = true
+        btnLoad.isEnabled = true
     }
 
     override fun onAdExpired(bannerView: BannerView?) {
         events.expired(true)
-        binding.btnLoad.isEnabled = true
+        btnLoad.isEnabled = true
     }
 
     override fun onAdClicked(bannerView: BannerView?) {

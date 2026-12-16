@@ -37,7 +37,7 @@ import org.prebid.mobile.api.mediation.listeners.OnFetchCompleteListener
 import org.prebid.mobile.eventhandlers.utils.GamUtils
 import org.prebid.mobile.rendering.utils.ntv.NativeAdProvider
 import org.prebid.mobile.renderingtestapp.R
-import org.prebid.mobile.renderingtestapp.utils.loadImage
+import org.prebid.mobile.renderingtestapp.utils.loadImageIfAny
 
 class NativeGamFeedAdapter(
     context: Context,
@@ -94,7 +94,7 @@ class NativeGamFeedAdapter(
     private fun inflateViewContent(nativeAd: PrebidNativeAd) {
         nativeAd.registerView(
             nativeAdLayout,
-            listOf(nativeAdLayout?.findViewById(R.id.btnNativeAction)),
+            listOfNotNull<View>(nativeAdLayout?.findViewById(R.id.btnNativeAction)),
             SafeNativeListener()
         )
 
@@ -105,9 +105,8 @@ class NativeGamFeedAdapter(
                 nativeAd.dataList.find { it.type == NativeData.Type.SPONSORED_BY }?.value
             this.findViewById<Button>(R.id.btnNativeAction)?.text = nativeAd.callToAction
 
-            loadImage(this.findViewById(R.id.ivNativeMain), nativeAd.imageUrl)
-            loadImage(this.findViewById(R.id.ivNativeIcon), nativeAd.iconUrl)
-
+            loadImageIfAny(this.findViewById(R.id.ivNativeMain), nativeAd.imageUrl)
+            loadImageIfAny(this.findViewById(R.id.ivNativeIcon), nativeAd.iconUrl)
         }
     }
 

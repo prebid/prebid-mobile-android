@@ -22,15 +22,12 @@ import androidx.annotation.IdRes
 import org.prebid.mobile.NativeData
 import org.prebid.mobile.PrebidNativeAd
 import org.prebid.mobile.renderingtestapp.R
-import org.prebid.mobile.renderingtestapp.widgets.EventCounterView
 
 class PpmNativeLinksFragment : PpmNativeFragment() {
 
     override val layoutRes: Int = R.layout.fragment_native_links
 
     override fun inflateViewContent(nativeAd: PrebidNativeAd) {
-        findView<EventCounterView>(R.id.btnAdDisplayed).isEnabled = true
-
         nativeAd.registerView(
             findView(R.id.adContainer),
             listOf(
@@ -60,7 +57,7 @@ class PpmNativeLinksFragment : PpmNativeFragment() {
     }
 
     private fun <T : View> findView(@IdRes idRes: Int): T {
-        return binding.root.findViewById(idRes)
+        return rootView.findViewById(idRes)
     }
 
 }

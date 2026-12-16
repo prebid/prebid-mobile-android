@@ -41,9 +41,18 @@ open class PpmNativeFragment : AdFragment() {
     protected var nativeAdUnit: MediationNativeAdUnit? = null
     protected var extras = Bundle()
 
+    /**
+     * Only for the base layout: a subclass with its own layout has another binding class, and this
+     * cast throws for it. Use [rootView] for the views every native layout has.
+     */
     protected val binding: FragmentNativeBinding
         get() = getBinding()
-    protected val events by lazy { Events(binding.root) }
+
+    /** The root of the layout of this fragment or of a subclass. */
+    protected val rootView: View
+        get() = checkNotNull(baseBinding).root
+
+    protected val events by lazy { Events(rootView) }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
