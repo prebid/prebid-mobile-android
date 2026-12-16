@@ -94,7 +94,8 @@ public class PrebidNativeAd {
                     nativeObj = adm;
                 }
 
-                String price = details.optString("price", null);
+                String originalPrice = MacrosResolutionHelper.originalBidPrice(details);
+                String price = originalPrice != null ? originalPrice : details.optString("price", null);
                 Map<String, MacrosModel> priceMacros = price == null ? null : MacrosResolutionHelper.auctionPriceMacros(price);
                 JSONArray asset = nativeObj.getJSONArray("assets");
                 final PrebidNativeAd ad = new PrebidNativeAd();

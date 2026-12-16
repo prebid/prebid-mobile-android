@@ -165,4 +165,14 @@ public class MacrosResolutionHelperTest {
 
         assertEquals(expectedResponseWithMacros, macrosAfterResolution);
     }
+
+    @Test
+    public void originalBidPrice_ReadsOrigbidcpmOnly() throws JSONException {
+        assertEquals("0.32", MacrosResolutionHelper.originalBidPrice(
+                new JSONObject("{\"price\":0.272,\"ext\":{\"origbidcpm\":0.32}}")));
+        assertEquals(null, MacrosResolutionHelper.originalBidPrice(new JSONObject("{\"price\":0.272}")));
+        assertEquals(null, MacrosResolutionHelper.originalBidPrice(
+                new JSONObject("{\"price\":0.272,\"ext\":{\"origbidcpm\":\"x\"}}")));
+        assertEquals(null, MacrosResolutionHelper.originalBidPrice(null));
+    }
 }

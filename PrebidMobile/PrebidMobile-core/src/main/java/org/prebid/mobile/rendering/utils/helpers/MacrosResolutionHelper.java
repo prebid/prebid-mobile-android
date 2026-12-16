@@ -17,6 +17,8 @@
 package org.prebid.mobile.rendering.utils.helpers;
 
 import android.util.Base64;
+
+import androidx.annotation.Nullable;
 import org.json.JSONObject;
 import org.prebid.mobile.LogUtil;
 import org.prebid.mobile.rendering.models.internal.MacrosModel;
@@ -56,6 +58,20 @@ public class MacrosResolutionHelper {
         creative = replace(REGEX_NON_RESOLVED_MACROS, creative, "null");
 
         return creative;
+    }
+
+    /**
+     * The bidder's own bid, {@code ext.origbidcpm}, for {@code ${AUCTION_PRICE}}. Prebid Server's bid adjustments
+     * change {@code price} but keep the original there; Prebid.js fills the macro with it too ({@code originalCpm}).
+     * Returns {@code null} when the bid has no numeric {@code ext.origbidcpm}; callers then use {@code price}.
+     */
+    @Nullable
+    public static String originalBidPrice(@Nullable JSONObject bid) {
+        JSONObject ext = bid != null ? bid.optJSONObject("ext") : null;
+        if (ext != null && ext.opt("origbidcpm") instanceof Number) {
+            return ext.optString("origbidcpm");
+        }
+        return null;
     }
 
     public static Map<String, MacrosModel> auctionPriceMacros(String price) {
