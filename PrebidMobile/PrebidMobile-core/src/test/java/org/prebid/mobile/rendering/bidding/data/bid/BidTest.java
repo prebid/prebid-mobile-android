@@ -58,6 +58,18 @@ public class BidTest {
     }
 
     @Test
+    public void whenFromJSONObject_PriceAdjustedByPrebidServer_MacrosGetTheOriginalBid()
+    throws IOException, JSONException {
+        // Prebid Server applied a bid adjustment: price is 0.15, ext.origbidcpm keeps the bidder's own 0.2.
+        JSONObject jsonBid = new JSONObject(ResourceUtils.convertResourceToString("bidding_bid_obj_macros.json"));
+        jsonBid.getJSONObject("ext").put("origbidcpm", 0.2).put("origbidcur", "USD");
+        Bid bid = Bid.fromJSONObject(jsonBid);
+        assertEquals("exampleadm?price=0.2&with_base64=MC4y", bid.getAdm());
+        assertEquals("http://textlink.com?price=0.2", bid.getNurl());
+        assertEquals(0.15, bid.getPrice(), 0);
+    }
+
+    @Test
     public void events_eventListContainsWinEvent() throws Exception {
         JSONObject jsonBid = new JSONObject(ResourceUtils.convertResourceToString("bidding_bid_obj_events.json"));
         Bid bid = Bid.fromJSONObject(jsonBid);
