@@ -109,9 +109,9 @@ public class AdViewManager implements CreativeViewListener, TransactionManagerLi
         Transaction currentTransaction = transactionManager.getCurrentTransaction();
         if (creative.isDisplay() && creative.isEndCard()) {
 
-            // Call ad close event for video tracking event
+            // The close of an end card is the close of the Linear creative (VAST 4.3, section 3.13)
             currentTransaction.getCreativeFactories().get(0)
-                              .getCreative().trackVideoEvent(VideoAdEvent.Event.AD_CLOSE);
+                              .getCreative().trackVideoEvent(VideoAdEvent.Event.AD_CLOSELINEAR);
         }
 
         // Transaction is complete
@@ -304,12 +304,6 @@ public class AdViewManager implements CreativeViewListener, TransactionManagerLi
 
     public boolean isInterstitialClosed() {
         return currentCreative != null && currentCreative.isInterstitialClosed();
-    }
-
-    public void trackCloseEvent() {
-        if (currentCreative != null) {
-            currentCreative.trackVideoEvent(VideoAdEvent.Event.AD_CLOSE);
-        }
     }
 
     public void trackVideoEvent(VideoAdEvent.Event event) {

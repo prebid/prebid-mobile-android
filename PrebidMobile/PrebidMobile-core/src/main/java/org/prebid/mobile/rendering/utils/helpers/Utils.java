@@ -66,6 +66,7 @@ import static org.prebid.mobile.PrebidMobile.AUTO_REFRESH_DELAY_MIN;
 
 public final class Utils {
     private static final String TAG = Utils.class.getSimpleName();
+    private static final Pattern VAST_TIME_MILLISECONDS = Pattern.compile("^\\s*\\d+:\\d+:\\d+\\.(\\d{1,3})\\s*$");
     private static final String VAST_REGEX = "<VAST\\s.*version\\s*=\\s*[\"'].*[\"'](\\s.*|)?/?>";
     public static float DENSITY;
 
@@ -735,8 +736,8 @@ public final class Utils {
     }
 
     /**
-     * @param durationInString String time in hh:mm:ss format
-     * @return time converted to milliseconds, -1 if failed to convert
+     * @param durationInString String time in hh:mm:ss or hh:mm:ss.mmm format
+     * @return time converted to milliseconds, -1 if the string is empty, 0 if failed to convert
      */
     public static long getMsFrom(String durationInString) {
         if (TextUtils.isEmpty(durationInString)) {
@@ -754,6 +755,13 @@ public final class Utils {
         }
         if (date != null) {
             miliseconds = date.getTime();
+
+            // The date format stops before the milliseconds that VAST times may have (HH:MM:SS.mmm).
+            Matcher millisecondsMatcher = VAST_TIME_MILLISECONDS.matcher(durationInString);
+            if (millisecondsMatcher.matches()) {
+                String fraction = (millisecondsMatcher.group(1) + "00").substring(0, 3);
+                miliseconds += Integer.parseInt(fraction);
+            }
         }
         return miliseconds;
     }

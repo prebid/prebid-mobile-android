@@ -24,6 +24,7 @@ public interface DialogEventListener {
         CLOSED,
         SHOWN,
         MUTE,
-        UNMUTE
+        UNMUTE,
+        SKIP
     }
 }

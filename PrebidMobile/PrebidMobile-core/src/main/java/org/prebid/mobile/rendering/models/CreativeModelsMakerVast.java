@@ -34,6 +34,8 @@ import org.prebid.mobile.rendering.video.vast.*;
 import org.prebid.mobile.rendering.video.vast.Tracking;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 
 import static org.prebid.mobile.rendering.parser.AdResponseParserVast.*;
 
@@ -137,7 +139,8 @@ public class CreativeModelsMakerVast extends CreativeModelsMaker {
                 notifyErrorListener("Video failed: the Linear creative has no Duration");
                 return;
             }
-            checkVideoDuration(Utils.getMsFrom(videoDuration));
+            final long videoDurationMillis = Utils.getMsFrom(videoDuration);
+            checkVideoDuration(videoDurationMillis);
 
             Result result = new Result();
             result.loaderIdentifier = adLoaderIdentifier;
@@ -145,8 +148,8 @@ public class CreativeModelsMakerVast extends CreativeModelsMaker {
             videoModel.setName(VIDEO_CREATIVE_TAG);
 
             videoModel.setMediaUrl(mediaFile.getValue());
-            videoModel.setMediaDuration(Utils.getMsFrom(videoDuration));
-            videoModel.setSkipOffset(Utils.getMsFrom(skipOffset));
+            videoModel.setMediaDuration(videoDurationMillis);
+            videoModel.setSkipOffset(getSkipOffsetMillis(skipOffset, videoDurationMillis));
             videoModel.setAdVerifications(adVerifications);
             videoModel.setAuid(rootVastParser.getVast().getAds().get(0).getId());
             videoModel.setWidth(parseDimension(mediaFile.getWidth()));
@@ -156,6 +159,17 @@ public class CreativeModelsMakerVast extends CreativeModelsMaker {
             for (VideoAdEvent.Event videoEvent : VideoAdEvent.Event.values()) {
                 videoModel.getVideoEventUrls().put(videoEvent, rootVastParser.getTrackingByType(videoEvent));
             }
+            // VAST 3.0 and later report the close of a Linear creative as closeLinear. VAST 2.0 had only close, and
+            // VAST 3.0 still lists it for Linear creatives, so a VAST 3.0 ad may have both. Both are requested,
+            // a URL listed under both once.
+            videoModel.getVideoEventUrls().put(
+                    VideoAdEvent.Event.AD_CLOSELINEAR,
+                    getCloseLinearUrls(
+                            videoModel.getVideoEventUrls().get(VideoAdEvent.Event.AD_CLOSELINEAR),
+                            videoModel.getVideoEventUrls().get(VideoAdEvent.Event.AD_CLOSE)
+                    )
+            );
+            videoModel.setProgressTrackers(getProgressTrackers(rootVastParser.getTrackings(), videoDurationMillis));
 
             //put impression urls into element
             ArrayList<String> impUrls = new ArrayList<>();
@@ -257,6 +271,61 @@ public class CreativeModelsMakerVast extends CreativeModelsMaker {
 
     private void notifyErrorListener(String msg) {
         listener.onFailedToLoadAd(new AdException(AdException.INTERNAL_ERROR, msg), adLoaderIdentifier);
+    }
+
+    static ArrayList<String> getCloseLinearUrls(List<String> closeLinearUrls, List<String> closeUrls) {
+        ArrayList<String> urls = new ArrayList<>();
+        if (closeLinearUrls != null) {
+            urls.addAll(closeLinearUrls);
+        }
+        if (closeUrls != null) {
+            for (String url : closeUrls) {
+                if (!urls.contains(url)) {
+                    urls.add(url);
+                }
+            }
+        }
+        return urls;
+    }
+
+    /**
+     * @return the skip offset in milliseconds, which may be a percentage of the duration, or -1 when the ad has none
+     * or it is not valid
+     */
+    static long getSkipOffsetMillis(String skipOffset, long videoDurationMillis) {
+        VastTimeOffset offset = VastTimeOffset.parse(skipOffset);
+        if (offset == null) {
+            return -1;
+        }
+        return offset.toMillis(videoDurationMillis);
+    }
+
+    /**
+     * @return the progress trackers that have a valid offset, ordered by offset. Trackers with the same offset keep
+     * the order of the wrapper chain, from the outermost Wrapper to the InLine ad.
+     */
+    static List<VideoCreativeModel.ProgressTracker> getProgressTrackers(
+            List<Tracking> trackings,
+            long videoDurationMillis
+    ) {
+        ArrayList<VideoCreativeModel.ProgressTracker> progressTrackers = new ArrayList<>();
+        if (trackings == null) {
+            return progressTrackers;
+        }
+        for (Tracking tracking : trackings) {
+            if (!"progress".equals(tracking.getEvent()) || Utils.isBlank(tracking.getValue())) {
+                continue;
+            }
+            VastTimeOffset offset = VastTimeOffset.parse(tracking.getOffset());
+            long offsetMillis = offset != null ? offset.toMillis(videoDurationMillis) : -1;
+            if (offsetMillis < 0) {
+                continue;
+            }
+            progressTrackers.add(new VideoCreativeModel.ProgressTracker(offsetMillis, tracking.getValue()));
+        }
+        // A stable sort, so trackers with the same offset keep their order.
+        Collections.sort(progressTrackers, (first, second) -> Long.compare(first.getOffsetMillis(), second.getOffsetMillis()));
+        return progressTrackers;
     }
 
     private void checkVideoDuration(long currentDuration) throws VastParseError {

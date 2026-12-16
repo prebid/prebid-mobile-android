@@ -24,10 +24,12 @@ import java.io.IOException;
 public class Tracking extends VASTParserBase {
 
     private String event;
+    private String offset;
     private String value;
 
     public Tracking(XmlPullParser p) throws XmlPullParserException, IOException {
         event = p.getAttributeValue(null, "event");
+        offset = p.getAttributeValue(null, "offset");
         value = readText(p);
     }
 
@@ -37,6 +39,14 @@ public class Tracking extends VASTParserBase {
 
     public void setEvent(String event) {
         this.event = event;
+    }
+
+    /**
+     * @return the {@code offset} attribute of a {@code progress} event: a time or a percentage of the creative's
+     * duration (see {@link VastTimeOffset}), or null
+     */
+    public String getOffset() {
+        return offset;
     }
 
     public String getValue() {

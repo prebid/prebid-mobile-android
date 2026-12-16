@@ -36,4 +36,9 @@ public interface VideoCreativeViewListener {
     void onVolumeChanged(float volume);
 
     void onPlayerStateChanged(InternalPlayerState state);
+
+    /**
+     * Reports how far the video has played, in milliseconds.
+     */
+    default void onPlaybackProgress(long playedMillis) {}
 }
