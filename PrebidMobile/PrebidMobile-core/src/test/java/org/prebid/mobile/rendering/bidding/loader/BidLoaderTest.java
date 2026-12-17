@@ -221,6 +221,16 @@ public class BidLoaderTest {
     }
 
     @Test
+    public void whenDestroyedWhileLoading_NoLongerLoading() {
+        startRequest(bidLoader);
+        assertTrue(bidLoader.isLoading());
+
+        bidLoader.destroy();
+
+        assertFalse(bidLoader.isLoading());
+    }
+
+    @Test
     public void whenLoadAndCurrentlyLoading_NoStartAdRequestCall() {
         WhiteBox.setInternalState(bidLoader, "currentlyLoading", new AtomicBoolean(true));
         bidLoader.load();

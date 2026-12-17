@@ -44,9 +44,12 @@ import org.prebid.mobile.rendering.bidding.loader.BidLoader;
 import org.prebid.mobile.rendering.sdk.PrebidContextHolder;
 
 import java.lang.ref.WeakReference;
+import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Iterator;
+import java.util.List;
 
 /**
  * Base ad unit for the original API.
@@ -59,6 +62,11 @@ public abstract class AdUnit {
 
     @Nullable
     protected BidLoader bidLoader;
+    /**
+     * Loaders of earlier fetches that were replaced while their bid request was in flight. They
+     * no longer refresh, and {@link #destroy()} cancels them along with the current one.
+     */
+    private final List<BidLoader> replacedBidLoaders = new ArrayList<>();
     @Nullable
     protected Object adObject;
     @Nullable
@@ -111,13 +119,17 @@ public abstract class AdUnit {
     }
 
     /**
-     * Destroy ad unit and stop downloading. A fetch demand in progress is cancelled and its
-     * listener is not called.
+     * Destroy ad unit and stop downloading. Every fetch demand in progress, including one of an
+     * earlier call, is cancelled and its listener is not called.
      */
     public void destroy() {
         if (bidLoader != null) {
             bidLoader.destroy();
         }
+        for (BidLoader replacedBidLoader : replacedBidLoaders) {
+            replacedBidLoader.destroy();
+        }
+        replacedBidLoaders.clear();
         visibilityMonitor.stopTracking();
     }
 
@@ -129,6 +141,10 @@ public abstract class AdUnit {
      * {@link ResultCode#SDK_NOT_INITIALIZED}. If the request does not finish within its connect
      * and read timeouts plus one second, it is cancelled and the listener gets
      * {@link ResultCode#TIMEOUT}.
+     * <p>
+     * Calling this method again stops the auto refresh of the earlier call. A request of the
+     * earlier call that is still in flight completes, with the keywords applied to its own ad
+     * object, and no refresh follows it.
      *
      * @param adObject AdMob's ({@code AdManagerAdRequest} or {@code AdManagerAdRequest.Builder})
      *                 or AppLovin's ({@code MaxNativeAdLoader}) ad object
@@ -185,11 +201,7 @@ public abstract class AdUnit {
 
         if (Util.supportedAdObject(adObject) || allowNullableAdObject) {
             this.adObject = adObject;
-            if (bidLoader != null) {
-                // Only the latest fetch drives auto refresh. The previous loader is not destroyed,
-                // so a response it is still waiting for reaches its listener, but it never refreshes again.
-                bidLoader.stopRefresh();
-            }
+            retireBidLoader();
             bidLoader = new BidLoader(
                     configuration,
                     createBidListener(listener)
@@ -210,6 +222,27 @@ public abstract class AdUnit {
             listener.onComplete(ResultCode.INVALID_AD_OBJECT);
         }
 
+    }
+
+    /**
+     * Only the latest fetch drives auto refresh. The loader of the previous fetch never refreshes
+     * again, but if its bid request is still in flight it is kept, so the response reaches the
+     * listener of its own fetch, unless {@link #destroy()} comes first.
+     */
+    private void retireBidLoader() {
+        if (bidLoader != null) {
+            bidLoader.stopRefresh();
+            replacedBidLoaders.add(bidLoader);
+            bidLoader = null;
+        }
+        Iterator<BidLoader> iterator = replacedBidLoaders.iterator();
+        while (iterator.hasNext()) {
+            BidLoader replacedBidLoader = iterator.next();
+            if (!replacedBidLoader.isLoading()) {
+                replacedBidLoader.destroy();
+                iterator.remove();
+            }
+        }
     }
 
     /**
@@ -316,7 +349,13 @@ public abstract class AdUnit {
         return BidInfo.create(resultCode, bidResponse, configuration);
     }
 
+    /**
+     * Creates the bid listener of one fetch, after {@link #adObject} is set for it. Implementations
+     * read the ad object here, not in the callbacks: the response of an earlier fetch can arrive
+     * after a newer fetch has replaced the field, and must not change the newer ad object.
+     */
     protected BidRequesterListener createBidListener(OnCompleteListener originalListener) {
+        Object adObject = this.adObject;
         return new BidRequesterListener() {
             @Override
             public void onFetchCompleted(BidResponse response) {
