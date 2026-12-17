@@ -48,25 +48,31 @@ public class JsScriptStorageImpl implements JsScriptStorage {
     }
 
     @Override
-    public void removeOutdatedOpenMeasurementScripts(String currentPath) {
+    public void removeCachedOpenMeasurementScripts() {
         File[] files = new File(innerFolder, JsScriptData.SCRIPTS_FOLDER).listFiles();
-        if (files == null) {
-            return;
-        }
-
-        SharedPreferences.Editor editor = preferences.edit();
-        for (File file : files) {
-            String path = JsScriptData.SCRIPTS_FOLDER + "/" + file.getName();
-            if (path.equals(currentPath) || !JsScriptData.isOpenMeasurementScript(file.getName())) {
-                continue;
-            }
-
-            editor.remove(path);
-            if (file.delete()) {
-                LogUtil.info(TAG, "Outdated OM SDK script removed: " + path);
+        if (files != null) {
+            for (File file : files) {
+                if (file.isFile() && JsScriptData.isCachedOpenMeasurementScript(file.getName()) && file.delete()) {
+                    LogUtil.info(TAG, "Cached OM SDK script removed: " + file.getName());
+                }
             }
         }
-        editor.apply();
+
+        // A key can outlive its file, so the keys are looked up on their own.
+        String folderPrefix = JsScriptData.SCRIPTS_FOLDER + "/";
+        SharedPreferences.Editor editor = null;
+        for (String key : preferences.getAll().keySet()) {
+            if (key.startsWith(folderPrefix)
+                    && JsScriptData.isCachedOpenMeasurementScript(key.substring(folderPrefix.length()))) {
+                if (editor == null) {
+                    editor = preferences.edit();
+                }
+                editor.remove(key);
+            }
+        }
+        if (editor != null) {
+            editor.apply();
+        }
     }
 
     private void removeFile(File file) {

@@ -1,5 +1,6 @@
 package org.prebid.mobile.rendering.sdk.scripts;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
@@ -22,16 +23,17 @@ import java.io.IOException;
 public class JsScriptStorageImplTest {
 
     private static final String LEGACY_OM_PATH = "PBMJSLibraries/omsdk.js";
-    private static final String OUTDATED_OM_PATH = "PBMJSLibraries/omsdk-1.4.1.js";
-    private static final String CURRENT_OM_PATH = JsScriptData.openMeasurementData.getPath();
+    private static final String VERSIONED_OM_PATH = "PBMJSLibraries/omsdk-1.6.14.js";
+    private static final String OTHER_VERSIONED_OM_PATH = "PBMJSLibraries/omsdk-1.4.1.js";
     private static final String MRAID_PATH = JsScriptData.mraidData.getPath();
 
+    private Context context;
     private SharedPreferences preferences;
     private JsScriptStorageImpl storage;
 
     @Before
     public void setUp() {
-        Context context = RuntimeEnvironment.getApplication();
+        context = RuntimeEnvironment.getApplication();
         preferences = PreferenceManager.getDefaultSharedPreferences(context);
         storage = new JsScriptStorageImpl(context);
     }
@@ -39,32 +41,93 @@ public class JsScriptStorageImplTest {
     @After
     public void tearDown() {
         preferences.edit().clear().commit();
-        for (String path : new String[]{LEGACY_OM_PATH, OUTDATED_OM_PATH, CURRENT_OM_PATH, MRAID_PATH}) {
-            storage.getInnerFile(path).delete();
-        }
+        deleteRecursively(storage.getInnerFile(JsScriptData.SCRIPTS_FOLDER));
+        storage.getInnerFile("omsdk.js").delete();
     }
 
     @Test
-    public void removeOutdatedOpenMeasurementScripts_keepsCurrentScriptAndMraid() throws IOException {
-        for (String path : new String[]{LEGACY_OM_PATH, OUTDATED_OM_PATH, CURRENT_OM_PATH, MRAID_PATH}) {
+    public void removeCachedOpenMeasurementScripts_removesLegacyAndVersionedScriptsWithKeys() throws IOException {
+        for (String path : new String[]{LEGACY_OM_PATH, VERSIONED_OM_PATH, OTHER_VERSIONED_OM_PATH, MRAID_PATH}) {
             storeDownloadedFile(path);
         }
 
-        storage.removeOutdatedOpenMeasurementScripts(CURRENT_OM_PATH);
+        storage.removeCachedOpenMeasurementScripts();
 
         assertNotStored(LEGACY_OM_PATH);
-        assertNotStored(OUTDATED_OM_PATH);
-        assertTrue(isStored(CURRENT_OM_PATH));
+        assertNotStored(VERSIONED_OM_PATH);
+        assertNotStored(OTHER_VERSIONED_OM_PATH);
         assertTrue(isStored(MRAID_PATH));
     }
 
     @Test
-    public void removeOutdatedOpenMeasurementScripts_withoutScriptsFolder_doesNothing() {
+    public void removeCachedOpenMeasurementScripts_keepsUnrelatedFilesFoldersAndKeys() throws IOException {
+        String[] unrelatedPaths = {
+                "PBMJSLibraries/omsdk-custom.js",
+                "PBMJSLibraries/omsdk.js.tmp",
+                "PBMJSLibraries/my-omsdk.js",
+                "PBMJSLibraries/other.js",
+                "omsdk.js"
+        };
+        for (String path : unrelatedPaths) {
+            storeDownloadedFile(path);
+        }
+        File folder = storage.getInnerFile("PBMJSLibraries/omsdk-1.5.5.js");
+        assertTrue(folder.mkdirs());
+        preferences.edit().putString("unrelated", "value").putBoolean("omsdk.js", true).commit();
+
+        storage.removeCachedOpenMeasurementScripts();
+
+        for (String path : unrelatedPaths) {
+            assertTrue(path, isStored(path));
+        }
+        assertTrue(folder.isDirectory());
+        assertEquals("value", preferences.getString("unrelated", null));
+        assertTrue(preferences.contains("omsdk.js"));
+    }
+
+    @Test
+    public void removeCachedOpenMeasurementScripts_removesKeyWithoutFile() {
+        preferences.edit().putBoolean(LEGACY_OM_PATH, true).putBoolean(VERSIONED_OM_PATH, true).commit();
+
+        storage.removeCachedOpenMeasurementScripts();
+
+        assertFalse(preferences.contains(LEGACY_OM_PATH));
+        assertFalse(preferences.contains(VERSIONED_OM_PATH));
+    }
+
+    @Test
+    public void removeCachedOpenMeasurementScripts_withoutScriptsFolder_doesNothing() {
         storage.getInnerFile(JsScriptData.SCRIPTS_FOLDER).delete();
 
-        storage.removeOutdatedOpenMeasurementScripts(CURRENT_OM_PATH);
+        storage.removeCachedOpenMeasurementScripts();
 
         assertFalse(storage.getInnerFile(JsScriptData.SCRIPTS_FOLDER).exists());
+    }
+
+    @Test
+    public void removeCachedOpenMeasurementScripts_nothingToRemove_doesNotWritePreferences() throws IOException {
+        storeDownloadedFile(MRAID_PATH);
+        int[] changes = {0};
+        SharedPreferences.OnSharedPreferenceChangeListener listener = (changedPreferences, key) -> changes[0]++;
+        preferences.registerOnSharedPreferenceChangeListener(listener);
+
+        storage.removeCachedOpenMeasurementScripts();
+
+        preferences.unregisterOnSharedPreferenceChangeListener(listener);
+        assertEquals(0, changes[0]);
+        assertTrue(isStored(MRAID_PATH));
+    }
+
+    @Test
+    public void isCachedOpenMeasurementScript_matchesOnlyOMSDKScriptNames() {
+        assertTrue(JsScriptData.isCachedOpenMeasurementScript("omsdk.js"));
+        assertTrue(JsScriptData.isCachedOpenMeasurementScript("omsdk-1.6.14.js"));
+        assertTrue(JsScriptData.isCachedOpenMeasurementScript("omsdk-2.js"));
+        assertFalse(JsScriptData.isCachedOpenMeasurementScript("mraid.js"));
+        assertFalse(JsScriptData.isCachedOpenMeasurementScript("omsdk-.js"));
+        assertFalse(JsScriptData.isCachedOpenMeasurementScript("omsdk-custom.js"));
+        assertFalse(JsScriptData.isCachedOpenMeasurementScript("omsdk-1.6.14.js.tmp"));
+        assertFalse(JsScriptData.isCachedOpenMeasurementScript("omsdk_v1.js"));
     }
 
     private void storeDownloadedFile(String path) throws IOException {
@@ -73,7 +136,7 @@ public class JsScriptStorageImplTest {
         try (FileWriter writer = new FileWriter(file)) {
             writer.write(path);
         }
-        storage.markFileAsDownloadedCompletely(path);
+        preferences.edit().putBoolean(path, true).commit();
     }
 
     private boolean isStored(String path) {
@@ -83,6 +146,16 @@ public class JsScriptStorageImplTest {
     private void assertNotStored(String path) {
         assertFalse(storage.getInnerFile(path).exists());
         assertFalse(preferences.contains(path));
+    }
+
+    private static void deleteRecursively(File file) {
+        File[] children = file.listFiles();
+        if (children != null) {
+            for (File child : children) {
+                deleteRecursively(child);
+            }
+        }
+        file.delete();
     }
 
 }

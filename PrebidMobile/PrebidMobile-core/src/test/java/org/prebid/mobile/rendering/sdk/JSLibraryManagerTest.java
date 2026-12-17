@@ -5,6 +5,7 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -29,6 +30,9 @@ public class JSLibraryManagerTest {
     private final List<Runnable> diskTasks = new ArrayList<>();
     private int createdDownloaders = 0;
     private RuntimeException createDownloaderError;
+    private String bundledScript = "omsdk";
+    private RuntimeException bundledScriptError;
+    private int bundledScriptLoads = 0;
 
     private JSLibraryManager manager;
 
@@ -36,7 +40,7 @@ public class JSLibraryManagerTest {
     public void setUp() {
         mockManager = MockitoAnnotations.openMocks(this);
 
-        manager = new JSLibraryManager(this::createDownloader, diskTasks::add);
+        manager = new JSLibraryManager(this::createDownloader, this::loadBundledScript, diskTasks::add);
     }
 
     @After
@@ -50,14 +54,14 @@ public class JSLibraryManagerTest {
 
         assertFalse(loaded);
         assertEquals(0, createdDownloaders);
+        assertEquals(0, bundledScriptLoads);
         verifyNoInteractions(mockDownloader);
         assertEquals(1, diskTasks.size());
     }
 
     @Test
-    public void checkScripts_scriptsOnDisk_readsThemOnDiskThread() {
+    public void checkScripts_mraidOnDisk_readsScriptsOnDiskThread() {
         when(mockDownloader.areScriptsDownloadedAlready()).thenReturn(true);
-        when(mockDownloader.readFile(JsScriptData.openMeasurementData)).thenReturn("omsdk");
         when(mockDownloader.readFile(JsScriptData.mraidData)).thenReturn("mraid");
 
         manager.checkIfScriptsDownloadedAndStartDownloadingIfNot();
@@ -66,23 +70,26 @@ public class JSLibraryManagerTest {
         assertEquals("omsdk", manager.getOMSDKScript());
         assertEquals("mraid", manager.getMRAIDScript());
         verify(mockDownloader, never()).downloadScripts(any());
+        verify(mockDownloader).removeCachedOpenMeasurementScripts();
     }
 
     @Test
-    public void checkScripts_scriptsNotOnDisk_downloadsThemOnDiskThread() {
+    public void checkScripts_mraidNotOnDisk_downloadsItAndLoadsBundledOMSDKScript() {
         when(mockDownloader.areScriptsDownloadedAlready()).thenReturn(false);
 
-        manager.checkIfScriptsDownloadedAndStartDownloadingIfNot();
+        boolean loaded = manager.checkIfScriptsDownloadedAndStartDownloadingIfNot();
         runDiskTasks();
 
+        assertFalse(loaded);
+        assertEquals("omsdk", manager.getOMSDKScript());
         verify(mockDownloader).downloadScripts(any());
         verify(mockDownloader, never()).readFile(any());
+        verify(mockDownloader).removeCachedOpenMeasurementScripts();
     }
 
     @Test
     public void checkScripts_scriptsLoaded_returnsTrueWithoutDiskTask() {
         when(mockDownloader.areScriptsDownloadedAlready()).thenReturn(true);
-        when(mockDownloader.readFile(JsScriptData.openMeasurementData)).thenReturn("omsdk");
         when(mockDownloader.readFile(JsScriptData.mraidData)).thenReturn("mraid");
         manager.checkIfScriptsDownloadedAndStartDownloadingIfNot();
         runDiskTasks();
@@ -100,7 +107,6 @@ public class JSLibraryManagerTest {
         runDiskTasks();
         createDownloaderError = null;
         when(mockDownloader.areScriptsDownloadedAlready()).thenReturn(true);
-        when(mockDownloader.readFile(JsScriptData.openMeasurementData)).thenReturn("omsdk");
         when(mockDownloader.readFile(JsScriptData.mraidData)).thenReturn("mraid");
 
         boolean loaded = manager.checkIfScriptsDownloadedAndStartDownloadingIfNot();
@@ -108,24 +114,72 @@ public class JSLibraryManagerTest {
 
         assertFalse(loaded);
         assertEquals(2, createdDownloaders);
+        assertEquals(1, bundledScriptLoads);
         assertEquals("omsdk", manager.getOMSDKScript());
         assertEquals("mraid", manager.getMRAIDScript());
+        verify(mockDownloader).removeCachedOpenMeasurementScripts();
     }
 
     @Test
-    public void checkScripts_readFails_keepsScriptsEmpty() {
+    public void checkScripts_mraidReadFails_keepsScriptsNotLoaded() {
         when(mockDownloader.areScriptsDownloadedAlready()).thenReturn(true);
-        when(mockDownloader.readFile(JsScriptData.openMeasurementData)).thenReturn(null);
-        when(mockDownloader.readFile(JsScriptData.mraidData)).thenReturn("mraid");
+        when(mockDownloader.readFile(JsScriptData.mraidData)).thenReturn(null);
         manager.checkIfScriptsDownloadedAndStartDownloadingIfNot();
         runDiskTasks();
 
         boolean loaded = manager.checkIfScriptsDownloadedAndStartDownloadingIfNot();
 
         assertFalse(loaded);
-        assertEquals("", manager.getOMSDKScript());
         assertEquals("", manager.getMRAIDScript());
         assertEquals(1, diskTasks.size());
+    }
+
+    @Test
+    public void checkScripts_bundledOMSDKScriptUnusable_loadsMraidAndKeepsCachedOMSDKScripts() {
+        bundledScript = null;
+        when(mockDownloader.areScriptsDownloadedAlready()).thenReturn(true);
+        when(mockDownloader.readFile(JsScriptData.mraidData)).thenReturn("mraid");
+        manager.checkIfScriptsDownloadedAndStartDownloadingIfNot();
+        runDiskTasks();
+
+        boolean loaded = manager.checkIfScriptsDownloadedAndStartDownloadingIfNot();
+
+        assertTrue(loaded);
+        assertEquals("", manager.getOMSDKScript());
+        assertEquals("mraid", manager.getMRAIDScript());
+        verify(mockDownloader, never()).removeCachedOpenMeasurementScripts();
+    }
+
+    @Test
+    public void checkScripts_bundledOMSDKScriptLoaderThrows_loadsMraidAndKeepsCachedOMSDKScripts() {
+        bundledScriptError = new RuntimeException("No assets");
+        when(mockDownloader.areScriptsDownloadedAlready()).thenReturn(true);
+        when(mockDownloader.readFile(JsScriptData.mraidData)).thenReturn("mraid");
+        manager.checkIfScriptsDownloadedAndStartDownloadingIfNot();
+        runDiskTasks();
+
+        boolean loaded = manager.checkIfScriptsDownloadedAndStartDownloadingIfNot();
+
+        assertTrue(loaded);
+        assertEquals("", manager.getOMSDKScript());
+        verify(mockDownloader, never()).removeCachedOpenMeasurementScripts();
+    }
+
+    @Test
+    public void bundledOMSDKScript_isReadAndCachedScriptsRemovedOncePerManager() {
+        when(mockDownloader.areScriptsDownloadedAlready()).thenReturn(false);
+        manager.checkIfScriptsDownloadedAndStartDownloadingIfNot();
+        manager.checkIfScriptsDownloadedAndStartDownloadingIfNot();
+        runDiskTasks();
+        when(mockDownloader.areScriptsDownloadedAlready()).thenReturn(true);
+        when(mockDownloader.readFile(JsScriptData.mraidData)).thenReturn("mraid");
+
+        manager.startScriptReadingTask();
+        runDiskTasks();
+
+        assertTrue(manager.checkIfScriptsDownloadedAndStartDownloadingIfNot());
+        assertEquals(1, bundledScriptLoads);
+        verify(mockDownloader, times(1)).removeCachedOpenMeasurementScripts();
     }
 
     @Test
@@ -133,6 +187,7 @@ public class JSLibraryManagerTest {
         manager.startScriptReadingTask();
 
         assertEquals(0, createdDownloaders);
+        assertEquals(0, bundledScriptLoads);
         verifyNoInteractions(mockDownloader);
         assertEquals(1, diskTasks.size());
     }
@@ -154,6 +209,14 @@ public class JSLibraryManagerTest {
             throw createDownloaderError;
         }
         return mockDownloader;
+    }
+
+    private String loadBundledScript() {
+        bundledScriptLoads++;
+        if (bundledScriptError != null) {
+            throw bundledScriptError;
+        }
+        return bundledScript;
     }
 
     private void runDiskTasks() {

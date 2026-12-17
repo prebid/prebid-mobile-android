@@ -23,7 +23,8 @@ import java.util.SortedSet;
 import java.util.TreeSet;
 
 /**
- * Downloader and fetcher for JS scripts needed for the Prebid SDK (omsdk.js, mraid.js).
+ * Downloader and fetcher for the JS scripts that the Prebid SDK downloads (mraid.js). The OM SDK service script
+ * ships with the SDK instead.
  * If you need to work with JS scripts from the SDK use {@link JSLibraryManager},
  * because this class contains internal implementation.
  */
@@ -51,17 +52,22 @@ public class JsScriptsDownloader {
 
 
     public boolean areScriptsDownloadedAlready() {
-        return isFileAlreadyDownloaded(JsScriptData.openMeasurementData) &&
-                isFileAlreadyDownloaded(JsScriptData.mraidData);
+        return isFileAlreadyDownloaded(JsScriptData.mraidData);
     }
 
     public void downloadScripts(DownloadListenerCreator listener) {
         try {
-            downloadFile(JsScriptData.openMeasurementData, listener);
             downloadFile(JsScriptData.mraidData, listener);
         } catch (Throwable throwable) {
             LogUtil.error(TAG, "Can't download scripts", throwable);
         }
+    }
+
+    /**
+     * Deletes the OM SDK service scripts that earlier SDK versions downloaded.
+     */
+    void removeCachedOpenMeasurementScripts() {
+        storage.removeCachedOpenMeasurementScripts();
     }
 
     @Nullable
@@ -96,10 +102,6 @@ public class JsScriptsDownloader {
         if (isFileAlreadyDownloaded(jsScriptData)) {
             inProgressKeys.remove(jsScriptData.getPath());
             return;
-        }
-
-        if (jsScriptData == JsScriptData.openMeasurementData) {
-            storage.removeOutdatedOpenMeasurementScripts(jsScriptData.getPath());
         }
 
         File file = storage.getInnerFile(jsScriptData.getPath());
