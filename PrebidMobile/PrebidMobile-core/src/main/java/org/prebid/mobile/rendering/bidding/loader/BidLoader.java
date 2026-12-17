@@ -256,6 +256,13 @@ public class BidLoader {
         setupRefreshTimer();
     }
 
+    /**
+     * Whether a bid request is in flight: its response or error has not been delivered yet.
+     */
+    public boolean isLoading() {
+        return currentlyLoading.get();
+    }
+
     public void destroy() {
         cancelRefresh();
         refreshTimerTask.destroy();
@@ -264,6 +271,8 @@ public class BidLoader {
         if (bidRequester != null) {
             bidRequester.destroy();
         }
+        // The request in flight, if any, is cancelled and never finishes.
+        currentlyLoading.set(false);
         requestListener = null;
         bidRefreshListener = null;
     }
