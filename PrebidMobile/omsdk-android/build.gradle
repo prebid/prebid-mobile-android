@@ -1,4 +1,5 @@
-// In case of updating version don't forget to update const omSdkVersion in build.gradle (root)
-// and check buildPrebidMobile.sh script
+// When updating the OM SDK, also update omSdkVersion in the root build.gradle, the
+// prebid-mobile-sdk-open-measurement version in scripts/Maven/PrebidMobile-core-pom.xml and
+// scripts/js/omsdk_v1.js, then publish the AAR with scripts/Maven/deployOpenMeasurement.sh.
 configurations.maybeCreate("default")
 artifacts.add("default", file("${omSdkModuleName}-${omSdkVersion}.aar"))

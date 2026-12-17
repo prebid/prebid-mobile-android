@@ -30,6 +30,8 @@ android {
 
 dependencies {
     implementation project(":omsdk-android")
+    // Required by the OM SDK. Keep in sync with scripts/Maven/PrebidMobile-open-measurement-pom.xml.
+    implementation libs.androidx.webkit
 
     implementation libs.androidx.annotation
 

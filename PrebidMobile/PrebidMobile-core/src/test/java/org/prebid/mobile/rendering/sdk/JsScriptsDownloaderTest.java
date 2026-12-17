@@ -1,5 +1,6 @@
 package org.prebid.mobile.rendering.sdk;
 
+import static org.junit.Assert.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.never;
@@ -12,6 +13,7 @@ import org.junit.Before;
 import org.junit.Test;
 import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
+import org.prebid.mobile.core.BuildConfig;
 import org.prebid.mobile.rendering.loading.FileDownloadListener;
 import org.prebid.mobile.rendering.sdk.scripts.DownloadListenerCreator;
 import org.prebid.mobile.rendering.sdk.scripts.JsScriptData;
@@ -34,6 +36,8 @@ public class JsScriptsDownloaderTest {
     private File mockFile;
 
     private final DownloadListenerCreator mockDownloadListenerCreator = filePath -> fileDownloadListener;
+
+    private static final String OM_PATH = JsScriptData.openMeasurementData.getPath();
 
     private JsScriptsDownloader downloader;
 
@@ -66,12 +70,12 @@ public class JsScriptsDownloaderTest {
         downloader.downloadScripts(mockDownloadListenerCreator);
 
 
-        verify(mockStorage).getInnerFile("PBMJSLibraries/omsdk.js");
+        verify(mockStorage).getInnerFile(OM_PATH);
         verify(mockStorage).getInnerFile("PBMJSLibraries/mraid.js");
 
         verify(mockStorage).isFileAlreadyDownloaded(
                 mockFile,
-                "PBMJSLibraries/omsdk.js"
+                OM_PATH
         );
         verify(mockStorage).isFileAlreadyDownloaded(
                 mockFile,
@@ -79,7 +83,13 @@ public class JsScriptsDownloaderTest {
         );
 
         verify(mockStorage, never()).createParentFolders(any());
+        verify(mockStorage, never()).removeOutdatedOpenMeasurementScripts(any());
         verify(mockRequester, never()).download(any(), any(), any());
+    }
+
+    @Test
+    public void openMeasurementScriptPathIncludesOmSdkVersion() {
+        assertEquals("PBMJSLibraries/omsdk-" + BuildConfig.OMSDK_VERSION + ".js", OM_PATH);
     }
 
     @Test
@@ -95,18 +105,21 @@ public class JsScriptsDownloaderTest {
         downloader.downloadScripts(mockDownloadListenerCreator);
 
 
-        verify(mockStorage, atLeastOnce()).getInnerFile("PBMJSLibraries/omsdk.js");
+        verify(mockStorage, atLeastOnce()).getInnerFile(OM_PATH);
         verify(mockStorage, atLeastOnce()).getInnerFile("PBMJSLibraries/mraid.js");
 
         verify(mockStorage).isFileAlreadyDownloaded(
                 mockFile,
-                "PBMJSLibraries/omsdk.js"
+                OM_PATH
         );
         verify(mockStorage).isFileAlreadyDownloaded(
                 mockFile,
                 "PBMJSLibraries/mraid.js"
         );
 
+        // Only the OM SDK script is stored per OM SDK version.
+        verify(mockStorage).removeOutdatedOpenMeasurementScripts(any());
+        verify(mockStorage).removeOutdatedOpenMeasurementScripts(OM_PATH);
         verify(mockRequester).download(mockFile, JsScriptData.openMeasurementData, mockDownloadListenerCreator);
         verify(mockRequester).download(mockFile, JsScriptData.mraidData, mockDownloadListenerCreator);
     }

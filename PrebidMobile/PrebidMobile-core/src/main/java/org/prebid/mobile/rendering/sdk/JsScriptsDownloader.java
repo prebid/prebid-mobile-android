@@ -98,6 +98,10 @@ public class JsScriptsDownloader {
             return;
         }
 
+        if (jsScriptData == JsScriptData.openMeasurementData) {
+            storage.removeOutdatedOpenMeasurementScripts(jsScriptData.getPath());
+        }
+
         File file = storage.getInnerFile(jsScriptData.getPath());
         storage.createParentFolders(file);
         downloader.download(file, jsScriptData, listener);

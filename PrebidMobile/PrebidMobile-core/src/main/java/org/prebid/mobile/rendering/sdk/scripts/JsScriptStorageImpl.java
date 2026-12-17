@@ -47,6 +47,28 @@ public class JsScriptStorageImpl implements JsScriptStorage {
         removeFile(new File(innerFolder, path));
     }
 
+    @Override
+    public void removeOutdatedOpenMeasurementScripts(String currentPath) {
+        File[] files = new File(innerFolder, JsScriptData.SCRIPTS_FOLDER).listFiles();
+        if (files == null) {
+            return;
+        }
+
+        SharedPreferences.Editor editor = preferences.edit();
+        for (File file : files) {
+            String path = JsScriptData.SCRIPTS_FOLDER + "/" + file.getName();
+            if (path.equals(currentPath) || !JsScriptData.isOpenMeasurementScript(file.getName())) {
+                continue;
+            }
+
+            editor.remove(path);
+            if (file.delete()) {
+                LogUtil.info(TAG, "Outdated OM SDK script removed: " + path);
+            }
+        }
+        editor.apply();
+    }
+
     private void removeFile(File file) {
         try {
             boolean isFileRemoved = file.delete();
