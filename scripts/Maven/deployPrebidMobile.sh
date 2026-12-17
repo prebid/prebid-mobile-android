@@ -221,7 +221,7 @@ function finalizeUploadToPortal() {
   echoX "Finalizing upload to Central Publisher Portal (namespace: ${NAMESPACE})"
 
   load_maven_central_creds
-  echoX "${CENTRAL_USERNAME:?CENTRAL_USERNAME not set}" : "${CENTRAL_PASSWORD:?CENTRAL_PASSWORD not set}"
+  : "${CENTRAL_USERNAME:?CENTRAL_USERNAME not set}" "${CENTRAL_PASSWORD:?CENTRAL_PASSWORD not set}"
 
   local TOKEN
   TOKEN=$(printf "%s:%s" "$CENTRAL_USERNAME" "$CENTRAL_PASSWORD" | base64 | tr -d '\n')
@@ -247,7 +247,7 @@ function setupGPG() {
   fi
 
   read -r -s -p "GPG passphrase for '${GPG_KEYNAME}': " GPG_PASSPHRASE
-  echoX $GPG_PASSPHRASE
+  echo
 
   export GPG_TTY=${GPG_TTY:-$(tty || true)}
 }
