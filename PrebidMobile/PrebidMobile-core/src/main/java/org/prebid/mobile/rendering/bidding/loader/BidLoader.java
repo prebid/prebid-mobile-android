@@ -64,6 +64,7 @@ public class BidLoader {
 
     private BidRequesterListener requestListener;
     private BidRefreshListener bidRefreshListener;
+    private boolean isRefreshStopped;
 
     private final Handler requestDeadlineHandler = new Handler(Looper.getMainLooper());
     private final Runnable requestDeadlineTask = this::onRequestDeadline;
@@ -185,6 +186,10 @@ public class BidLoader {
             return;
         }
 
+        // The refresh timer never calls load() while refresh is stopped, so this is a load
+        // requested by the app. As before, it re-enables auto refresh.
+        isRefreshStopped = false;
+
         if (!PrebidMobile.isSdkInitialized()) {
             String reason = InitializationNotifier.isInitializationInProgress()
                     ? "Initialization is still in progress."
@@ -205,6 +210,11 @@ public class BidLoader {
 
         boolean isRefreshAvailable = adConfiguration != null && adConfiguration.isAdType(AdFormat.BANNER);
         if (!isRefreshAvailable) {
+            return;
+        }
+
+        if (isRefreshStopped) {
+            LogUtil.debug(TAG, "setupRefreshTimer(): refresh is stopped. Skipping refresh timer initialization");
             return;
         }
 
@@ -229,6 +239,30 @@ public class BidLoader {
         refreshTimerTask.cancelRefreshTimer();
     }
 
+    /**
+     * Stops auto refresh until {@link #resumeRefresh()} or the next {@link #load()}.
+     * Unlike {@link #cancelRefresh()}, a response that is still in flight does not schedule a new refresh.
+     */
+    public void stopRefresh() {
+        isRefreshStopped = true;
+        cancelRefresh();
+    }
+
+    /**
+     * Resumes auto refresh stopped by {@link #stopRefresh()}.
+     */
+    public void resumeRefresh() {
+        isRefreshStopped = false;
+        setupRefreshTimer();
+    }
+
+    /**
+     * Whether a bid request is in flight: its response or error has not been delivered yet.
+     */
+    public boolean isLoading() {
+        return currentlyLoading.get();
+    }
+
     public void destroy() {
         cancelRefresh();
         refreshTimerTask.destroy();
@@ -237,6 +271,8 @@ public class BidLoader {
         if (bidRequester != null) {
             bidRequester.destroy();
         }
+        // The request in flight, if any, is cancelled and never finishes.
+        currentlyLoading.set(false);
         requestListener = null;
         bidRefreshListener = null;
     }
