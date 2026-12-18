@@ -14,4 +14,9 @@ public interface JsScriptStorage {
 
     public void fileDownloadingFailed(String path);
 
+    /**
+     * Deletes the OM SDK service scripts that earlier SDK versions downloaded, with their preference keys.
+     */
+    public void removeCachedOpenMeasurementScripts();
+
 }

@@ -5,11 +5,12 @@
     <modelVersion>4.0.0</modelVersion>
     <groupId>org.prebid</groupId>
     <artifactId>prebid-mobile-sdk-open-measurement</artifactId>
-    <version>1.4.1</version>
+    <!-- Replaced with omSdkVersion from the root build.gradle by deployOpenMeasurement.sh -->
+    <version>${revision}</version>
 
-    <packaging>jar</packaging>
+    <packaging>aar</packaging>
     <name>Prebid Mobile Android SDK</name>
-    <description>Prebid Mobile</description>
+    <description>Open Measurement SDK bundled with Prebid Mobile</description>
     <url>https://www.prebid.org</url>
 
     <scm>
@@ -47,4 +48,14 @@
             <organizationUrl>https://postindustria.com/</organizationUrl>
         </developer>
     </developers>
+
+    <dependencies>
+        <!-- Required by the OM SDK. Keep in sync with PrebidMobile/PrebidMobile-core/build.gradle. -->
+        <dependency>
+            <groupId>androidx.webkit</groupId>
+            <artifactId>webkit</artifactId>
+            <version>1.9.0</version>
+            <scope>compile</scope>
+        </dependency>
+    </dependencies>
 </project>

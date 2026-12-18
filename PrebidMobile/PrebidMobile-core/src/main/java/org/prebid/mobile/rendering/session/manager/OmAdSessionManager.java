@@ -98,12 +98,17 @@ public class OmAdSessionManager {
     }
 
     /**
-     * @return SessionManager instance or null, if OMSDK is not active.
+     * @return SessionManager instance or null, if OMSDK is not active or its service script isn't loaded.
      */
     @Nullable
     public static OmAdSessionManager createNewInstance(JSLibraryManager jsLibraryManager) {
         if (!isActive()) {
             LogUtil.error(TAG, "Failed to initialize OmAdSessionManager. Did you activate OMSDK?");
+            return null;
+        }
+
+        if (TextUtils.isEmpty(jsLibraryManager.getOMSDKScript())) {
+            LogUtil.error(TAG, "Failed to initialize OmAdSessionManager. The OM SDK service script isn't loaded.");
             return null;
         }
 
