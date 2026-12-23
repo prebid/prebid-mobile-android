@@ -1,5 +1,11 @@
-// When updating the OM SDK, also update omSdkVersion in the root build.gradle, the
-// prebid-mobile-sdk-open-measurement version in scripts/Maven/PrebidMobile-core-pom.xml and
-// scripts/js/omsdk_v1.js, then publish the AAR with scripts/Maven/deployOpenMeasurement.sh.
+// When updating the OM SDK, also update:
+//  - omSdkVersion in the root build.gradle,
+//  - the bundled service script, PrebidMobile/PrebidMobile-core/src/main/assets/org.prebid.mobile/omsdk-v1.js,
+//    and its copy for released SDKs, scripts/js/omsdk_v1.js. Both are omsdk-v1.js from the Service folder of the
+//    same OM SDK release; the SDK doesn't use a bundled script for another release,
+//  - the androidx.webkit version, if the new OM SDK needs a later one: androidx-webkit in gradle/libs.versions.toml
+//    and scripts/Maven/PrebidMobile-open-measurement-pom.xml,
+//  - the prebid-mobile-sdk-open-measurement version in scripts/Maven/PrebidMobile-core-pom.xml.
+// Then publish the AAR with scripts/Maven/deployOpenMeasurement.sh.
 configurations.maybeCreate("default")
 artifacts.add("default", file("${omSdkModuleName}-${omSdkVersion}.aar"))
