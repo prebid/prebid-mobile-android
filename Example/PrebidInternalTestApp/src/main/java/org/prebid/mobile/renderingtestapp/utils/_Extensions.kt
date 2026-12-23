@@ -30,3 +30,15 @@ fun loadImage(view: ImageView, url: String) {
             .load(url)
             .into(view)
 }
+
+/** Binds an optional image to a view that may be reused for another ad. */
+fun loadImageIfAny(view: ImageView?, url: String?) {
+    if (view == null) return
+
+    if (url.isNullOrBlank()) {
+        Glide.with(view.context).clear(view)
+        view.setImageDrawable(null)
+    } else {
+        loadImage(view, url)
+    }
+}
