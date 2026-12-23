@@ -136,7 +136,7 @@ public class Prebid {
 
         JSONObject targeting = new JSONObject();
 
-        if (config.isOriginalAdUnit() && config.shouldIncludeFormat()) {
+        if (config.isOriginalAdUnit() && config.getAdFormats().size() > 1) {
             Utils.addValue(targeting, "includeformat", true);
         }
 

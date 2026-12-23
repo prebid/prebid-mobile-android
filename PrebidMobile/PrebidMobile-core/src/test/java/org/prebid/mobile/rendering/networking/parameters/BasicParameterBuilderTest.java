@@ -1782,6 +1782,7 @@ public class BasicParameterBuilderTest {
         fullScreen.setAdFormats(EnumSet.of(AdFormat.INTERSTITIAL));
 
         assertEquals(1, bannerSizeWarnings(noSizes));
+        assertEquals("Once per configuration, not on every request", 0, bannerSizeWarnings(noSizes));
         assertNotNull("Only a warning: the banner is still sent", getActualRequest(noSizes).getImp().get(0).banner);
         assertEquals(0, bannerSizeWarnings(withSizes));
         assertEquals(0, bannerSizeWarnings(fullScreen));

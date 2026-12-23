@@ -47,8 +47,11 @@ import org.prebid.mobile.rendering.bidding.listeners.BidRequesterListener;
 import org.prebid.mobile.rendering.bidding.listeners.InterstitialEventListener;
 import org.prebid.mobile.rendering.bidding.loader.BidLoader;
 import org.prebid.mobile.rendering.models.AdPosition;
+import org.prebid.mobile.rendering.models.openrtb.bidRequests.Imp;
 import org.prebid.mobile.rendering.models.openrtb.bidRequests.MobileSdkPassThrough;
 import org.prebid.mobile.rendering.networking.WinNotifier;
+import org.prebid.mobile.rendering.networking.parameters.AdRequestInput;
+import org.prebid.mobile.rendering.networking.parameters.BasicParameterBuilder;
 import org.prebid.mobile.test.utils.WhiteBox;
 import org.prebid.mobile.testutils.FakePrebidMobilePluginRenderer;
 import org.robolectric.Robolectric;
@@ -151,9 +154,52 @@ public class InterstitialAdUnitTest {
         assertNotNull(interstitialAdUnit);
         assertTrue(eventHandler instanceof StandaloneInterstitialEventHandler);
         assertNotNull(bidLoader);
-        // Video only: no display format, so no banner in the request, but still full screen (imp.instl = 1).
-        assertEquals(EnumSet.of(AdFormat.VAST), interstitialAdUnit.config.getAdFormats());
+        assertEquals(EnumSet.of(AdFormat.INTERSTITIAL, AdFormat.VAST), interstitialAdUnit.config.getAdFormats());
         assertTrue(interstitialAdUnit.config.isFullScreen());
+    }
+
+    @Test
+    public void videoOnly_RequestsNoBannerAndIsStillInterstitial() {
+        InterstitialAdUnit interstitialAdUnit = new InterstitialAdUnit(
+                context,
+                CONFIGURATION_ID,
+                EnumSet.of(AdUnitFormat.VIDEO)
+        );
+
+        Imp imp = buildImp(interstitialAdUnit.config);
+
+        assertNull(imp.banner);
+        assertNotNull(imp.video);
+        assertEquals(Integer.valueOf(1), imp.instl);
+    }
+
+    // The renderers in the request and the one for the response are chosen by the formats
+    @Test
+    public void videoOnly_MatchesARendererThatChecksForInterstitial() {
+        PrebidMobilePluginRenderer renderer = mock(PrebidMobilePluginRenderer.class);
+        when(renderer.getName()).thenReturn("InterstitialRenderer");
+        when(renderer.getVersion()).thenReturn("1.0");
+        when(renderer.isSupportRenderingFor(any())).thenAnswer(invocation ->
+                ((AdUnitConfiguration) invocation.getArgument(0)).isAdType(AdFormat.INTERSTITIAL));
+        PrebidMobilePluginRegister register = PrebidMobilePluginRegister.getInstance();
+        register.registerPlugin(renderer);
+        try {
+            InterstitialAdUnit interstitialAdUnit = new InterstitialAdUnit(
+                    context,
+                    CONFIGURATION_ID,
+                    EnumSet.of(AdUnitFormat.VIDEO)
+            );
+
+            assertTrue(register.getRTBListOfRenderersFor(interstitialAdUnit.config).contains(renderer));
+        } finally {
+            register.unregisterPlugin(renderer);
+        }
+    }
+
+    private Imp buildImp(AdUnitConfiguration config) {
+        AdRequestInput adRequestInput = new AdRequestInput();
+        new BasicParameterBuilder(config, context.getResources(), true).appendBuilderParameters(adRequestInput);
+        return adRequestInput.getBidRequest().getImp().get(0);
     }
 
     @Test
@@ -165,6 +211,7 @@ public class InterstitialAdUnitTest {
         );
 
         assertEquals(EnumSet.of(AdFormat.INTERSTITIAL), interstitialAdUnit.config.getAdFormats());
+        assertNotNull(buildImp(interstitialAdUnit.config).banner);
     }
 
     @Test

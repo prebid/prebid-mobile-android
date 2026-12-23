@@ -43,7 +43,8 @@ public class AdUnitConfiguration {
     private boolean isOriginalAdUnit = false;
     private boolean hasEndCard = false;
     private boolean isFullScreen = false;
-    private boolean alwaysIncludeFormat;
+    private boolean isDisplayRequested = true;
+    private boolean isMissingBannerSizesLogged = false;
 
     private int videoSkipOffset = SKIP_OFFSET_NOT_ASSIGNED;
     private int autoRefreshDelayInMillis = 0;
@@ -119,7 +120,8 @@ public class AdUnitConfiguration {
         isOriginalAdUnit = source.isOriginalAdUnit;
         hasEndCard = source.hasEndCard;
         isFullScreen = source.isFullScreen;
-        alwaysIncludeFormat = source.alwaysIncludeFormat;
+        isDisplayRequested = source.isDisplayRequested;
+        isMissingBannerSizesLogged = source.isMissingBannerSizesLogged;
 
         videoSkipOffset = source.videoSkipOffset;
         autoRefreshDelayInMillis = source.autoRefreshDelayInMillis;
@@ -427,28 +429,47 @@ public class AdUnitConfiguration {
 
     /**
      * Marks the ad unit as a full-screen one (interstitial or rewarded), whatever formats it requests.
-     * It is sent as {@code imp.instl}. {@link AdFormat#INTERSTITIAL} is the display format of such an ad
-     * unit: a video-only full-screen ad unit doesn't have it.
+     * It is sent as {@code imp.instl}.
      */
     public void setFullScreen(boolean fullScreen) {
         isFullScreen = fullScreen;
     }
 
     /**
-     * @return true for a full-screen ad unit: one marked with {@link #setFullScreen(boolean)}, or one that
-     * requests the {@link AdFormat#INTERSTITIAL} display format
+     * @return true for a full-screen ad unit: one marked with {@link #setFullScreen(boolean)}, or one with
+     * {@link AdFormat#INTERSTITIAL} among its formats
      */
     public boolean isFullScreen() {
         return isFullScreen || isAdType(AdFormat.INTERSTITIAL);
     }
 
-    /** Retains format targeting for Original API units that historically requested it with a single format. */
-    public void setAlwaysIncludeFormat(boolean alwaysIncludeFormat) {
-        this.alwaysIncludeFormat = alwaysIncludeFormat;
+    /**
+     * Says whether the request asks for a display ad ({@code imp.banner}). True by default.
+     * <p>
+     * A video-only full-screen ad unit sets it to false. It still has {@link AdFormat#INTERSTITIAL} among its
+     * formats, because plugin renderers are selected by the formats and {@code includeformat} depends on them.
+     */
+    public void setDisplayRequested(boolean displayRequested) {
+        isDisplayRequested = displayRequested;
     }
 
-    public boolean shouldIncludeFormat() {
-        return alwaysIncludeFormat || adFormats.size() > 1;
+    /**
+     * @return true if the ad unit has a display format, and {@link #setDisplayRequested(boolean)} didn't turn
+     * the display request off
+     */
+    public boolean isDisplayRequested() {
+        return isDisplayRequested && (isAdType(AdFormat.BANNER) || isAdType(AdFormat.INTERSTITIAL));
+    }
+
+    /**
+     * Keeps the warning about a banner without sizes to one per configuration: every refresh builds a new request.
+     */
+    public void setMissingBannerSizesLogged(boolean logged) {
+        isMissingBannerSizesLogged = logged;
+    }
+
+    public boolean isMissingBannerSizesLogged() {
+        return isMissingBannerSizesLogged;
     }
 
     public void setCloseButtonArea(@FloatRange(from = 0, to = 1.0) double closeButtonArea) {

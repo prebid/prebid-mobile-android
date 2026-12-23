@@ -18,6 +18,7 @@
 package org.prebid.mobile;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.Mockito.verify;
@@ -180,9 +181,9 @@ public class AdUnitSuccessorTest {
         AdUnitConfiguration configuration = (AdUnitConfiguration) adUnit.getConfiguration();
 
         assertEquals(testConfigId, configuration.getConfigId());
-        // Video only: no banner in the request, still full screen (imp.instl = 1)
-        assertEquals(EnumSet.of(AdFormat.VAST), configuration.getAdFormats());
+        assertEquals(EnumSet.of(AdFormat.INTERSTITIAL, AdFormat.VAST), configuration.getAdFormats());
         assertTrue(configuration.isFullScreen());
+        assertFalse("Video only: no banner in the request", configuration.isDisplayRequested());
     }
 
     @Test
@@ -190,8 +191,9 @@ public class AdUnitSuccessorTest {
         RewardedVideoAdUnit adUnit = new RewardedVideoAdUnit(testConfigId);
         AdUnitConfiguration configuration = adUnit.getConfiguration();
         assertEquals(testConfigId, configuration.getConfigId());
-        assertEquals(EnumSet.of(AdFormat.VAST), configuration.getAdFormats());
+        assertEquals(EnumSet.of(AdFormat.INTERSTITIAL, AdFormat.VAST), configuration.getAdFormats());
         assertTrue(configuration.isFullScreen());
+        assertFalse("Video only: no banner in the request", configuration.isDisplayRequested());
     }
 
     @Test

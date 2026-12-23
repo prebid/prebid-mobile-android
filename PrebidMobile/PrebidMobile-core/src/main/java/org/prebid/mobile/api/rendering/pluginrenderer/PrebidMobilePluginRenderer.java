@@ -78,12 +78,7 @@ public interface PrebidMobilePluginRenderer {
     );
 
     /**
-     * Returns true only if the given ad unit could be rendered by the plugin.
-     * <p>
-     * {@link org.prebid.mobile.api.data.AdFormat#INTERSTITIAL} is the display format of a full-screen
-     * ad unit: a video-only interstitial or rewarded ad unit has
-     * {@link org.prebid.mobile.api.data.AdFormat#VAST} only. Use
-     * {@link AdUnitConfiguration#isFullScreen()} to tell whether the ad unit is a full-screen one.
+     * Returns true only if the given ad unit could be renderer by the plugin
      */
     boolean isSupportRenderingFor(AdUnitConfiguration adUnitConfiguration);
 

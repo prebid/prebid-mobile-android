@@ -56,10 +56,10 @@ public class InterstitialAdUnit extends BannerBaseAdUnit {
     public InterstitialAdUnit(@NonNull String configId, EnumSet<AdUnitFormat> adUnitFormats) {
         super(configId, AdFormat.fromSet(adUnitFormats, true));
 
-        // Banner maps to AdFormat.INTERSTITIAL. A video-only ad unit requests no banner, and is still full screen.
+        configuration.addAdFormat(AdFormat.INTERSTITIAL);
         configuration.setFullScreen(true);
+        configuration.setDisplayRequested(adUnitFormats.contains(AdUnitFormat.BANNER));
         if (adUnitFormats.contains(AdUnitFormat.VIDEO)) {
-            configuration.setAlwaysIncludeFormat(true);
             configuration.setAdPosition(AdPosition.FULLSCREEN);
             configuration.setPlacementType(PlacementType.INTERSTITIAL);
         }

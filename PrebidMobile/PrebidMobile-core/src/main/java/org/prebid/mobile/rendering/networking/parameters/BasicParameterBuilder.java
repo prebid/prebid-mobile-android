@@ -134,7 +134,7 @@ public class BasicParameterBuilder extends ParameterBuilder {
             if (adConfiguration.getNativeConfiguration() != null) {
                 setNativeImpValues(imp);
             }
-            if (adConfiguration.isAdType(AdFormat.BANNER) || adConfiguration.isAdType(AdFormat.INTERSTITIAL)) {
+            if (adConfiguration.isDisplayRequested()) {
                 setBannerImpValues(imp);
             }
             if (adConfiguration.isAdType(AdFormat.VAST)) {
@@ -459,10 +459,11 @@ public class BasicParameterBuilder extends ParameterBuilder {
             banner.pos = adConfiguration.getAdPositionValue();
         }
 
-        // Prebid Server sizes a full-screen banner itself. Any other banner needs sizes: without them Prebid Server
-        // rejects the whole request ("banner has no sizes"), the other formats included, unless the stored imp
-        // has them.
-        if (!banner.hasFormats() && !adConfiguration.isFullScreen()) {
+        // Prebid Server doesn't require sizes for an instl=1 banner. Any other banner needs them: without sizes
+        // Prebid Server rejects the whole request ("banner has no sizes"), the other formats included, unless the
+        // stored imp has them.
+        if (!banner.hasFormats() && !adConfiguration.isFullScreen() && !adConfiguration.isMissingBannerSizesLogged()) {
+            adConfiguration.setMissingBannerSizesLogged(true);
             LogUtil.warning(TAG, "The banner has no sizes. Set them with BannerParameters.setAdSizes() or on the ad "
                     + "unit, or Prebid Server rejects the request unless its stored imp has them.");
         }
