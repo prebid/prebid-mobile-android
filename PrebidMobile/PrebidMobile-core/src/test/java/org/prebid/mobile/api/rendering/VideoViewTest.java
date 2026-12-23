@@ -41,15 +41,18 @@ import org.prebid.mobile.rendering.video.VideoCreativeView;
 import org.prebid.mobile.rendering.views.AdViewManager;
 import org.prebid.mobile.rendering.views.AdViewManagerListener;
 import org.prebid.mobile.rendering.views.video.VideoViewListener;
+import org.prebid.mobile.test.utils.ResourceUtils;
 import org.prebid.mobile.test.utils.WhiteBox;
 import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.annotation.Config;
 
 import java.util.Collections;
+import java.util.EnumSet;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertTrue;
 import static org.mockito.Mockito.*;
 import static org.prebid.mobile.api.rendering.VideoView.State.*;
 
@@ -475,6 +478,40 @@ public class VideoViewTest {
         assertEquals(PLAYING, WhiteBox.getInternalState(videoView, "videoViewState"));
     }
 
+    // Loading a video bid narrows the formats of the configuration to video, so a multiformat banner replays
+    // the video like a video only one, and does not replay it on its own when it ends.
+    @Test
+    public void multiformatBanner_VideoWins_WatchAgain_DisplayedAgain() throws Exception {
+        AdUnitConfiguration configuration = new AdUnitConfiguration();
+        configuration.setAdFormats(EnumSet.of(AdFormat.BANNER, AdFormat.VAST));
+        VideoView videoView = new VideoView(context, configuration);
+        videoView.setVideoViewListener(mockVideoViewListener);
+        AdViewManager adViewManager = WhiteBox.getInternalState(videoView, "adViewManager");
+        TransactionManager transactionManager = WhiteBox.getInternalState(adViewManager, "transactionManager");
+
+        videoView.loadAd(configuration, ResourceUtils.convertResourceToString("vast_inline_linear.xml"));
+
+        Transaction loadingTransaction = WhiteBox.getInternalState(transactionManager, "latestTransaction");
+        assertTrue(loadingTransaction.getCreativeFactories().get(0).getCreative() instanceof VideoCreative);
+        // Stops the download of the media file, a loaded creative takes its place.
+        loadingTransaction.destroy();
+        VideoCreative mockCreative = mock(VideoCreative.class);
+        transactionManager.onTransactionSuccess(mockLoadedTransaction(mockCreative));
+        becomeVisible(videoView);
+        verify(mockCreative).display();
+
+        adViewManager.creativeDidComplete(mockCreative);
+        verify(mockCreative).display();
+
+        // The "watch again" button is added on top of the creative.
+        videoView.getChildAt(videoView.getChildCount() - 1).performClick();
+        becomeVisible(videoView);
+
+        verify(mockCreative, times(2)).display();
+        verify(mockVideoViewListener, times(2)).onDisplayed(videoView);
+        assertEquals(PLAYING, WhiteBox.getInternalState(videoView, "videoViewState"));
+    }
+
     // Only the first ad of a view is displayed on load, the next ones wait for the view to be visible.
     @Test
     public void nextLoadedAd_BecomesVisible_Displayed() throws Exception {
@@ -560,15 +597,7 @@ public class VideoViewTest {
     }
 
     private void loadCreative(VideoView videoView, VideoCreative mockCreative) throws Exception {
-        when(mockCreative.isVideo()).thenReturn(true);
-        when(mockCreative.isBuiltInVideo()).thenReturn(true);
-        when(mockCreative.isResolved()).thenReturn(true);
-        when(mockCreative.getCreativeView()).thenReturn(mock(VideoCreativeView.class));
-
-        CreativeFactory mockCreativeFactory = mock(CreativeFactory.class);
-        when(mockCreativeFactory.getCreative()).thenReturn(mockCreative);
-        Transaction mockTransaction = mock(Transaction.class);
-        when(mockTransaction.getCreativeFactories()).thenReturn(Collections.singletonList(mockCreativeFactory));
+        Transaction mockTransaction = mockLoadedTransaction(mockCreative);
         TransactionManager mockTransactionManager = mock(TransactionManager.class);
         when(mockTransactionManager.getCurrentCreative()).thenReturn(mockCreative);
 
@@ -580,6 +609,19 @@ public class VideoViewTest {
         WhiteBox.setInternalState(adViewManager, "adConfiguration", configuration);
         WhiteBox.setInternalState(adViewManager, "transactionManager", mockTransactionManager);
         adViewManager.onFetchingCompleted(mockTransaction);
+    }
+
+    private Transaction mockLoadedTransaction(VideoCreative mockCreative) {
+        when(mockCreative.isVideo()).thenReturn(true);
+        when(mockCreative.isBuiltInVideo()).thenReturn(true);
+        when(mockCreative.isResolved()).thenReturn(true);
+        when(mockCreative.getCreativeView()).thenReturn(mock(VideoCreativeView.class));
+
+        CreativeFactory mockCreativeFactory = mock(CreativeFactory.class);
+        when(mockCreativeFactory.getCreative()).thenReturn(mockCreative);
+        Transaction mockTransaction = mock(Transaction.class);
+        when(mockTransaction.getCreativeFactories()).thenReturn(Collections.singletonList(mockCreativeFactory));
+        return mockTransaction;
     }
 
     private void becomeVisible(VideoView videoView) {
