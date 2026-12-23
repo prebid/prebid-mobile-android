@@ -59,12 +59,19 @@ public class VideoView extends BaseAdView {
     private boolean enableVideoPlayerClick;
     private boolean enableAutoPlay = true;
 
+    /**
+     * True from the moment the creative is displayed until its playback finishes. {@link AdViewManager} displays
+     * the first creative on its own once it is loaded, before the view is reported visible.
+     */
+    private boolean isCreativeDisplayed;
+
     //region ========== Listener Area
 
     private final AdViewManagerListener onAdViewManagerListener = new AdViewManagerListener() {
         @Override
         public void adLoaded(final AdDetails adDetails) {
             listener.onLoaded(VideoView.this, adDetails);
+            isCreativeDisplayed = false;
             changeState(State.PLAYBACK_NOT_STARTED);
             if (enableAutoPlay) {
                 startVisibilityTracking();
@@ -73,6 +80,7 @@ public class VideoView extends BaseAdView {
 
         @Override
         public void viewReadyForImmediateDisplay(View view) {
+            isCreativeDisplayed = true;
             if (adViewManager.isNotShowingEndCard()) {
                 listener.onDisplayed(VideoView.this);
             }
@@ -92,6 +100,7 @@ public class VideoView extends BaseAdView {
         @Override
         public void videoCreativePlaybackFinished() {
             stopVisibilityTracking();
+            isCreativeDisplayed = false;
             changeState(State.PLAYBACK_FINISHED);
             listener.onPlayBackCompleted(VideoView.this);
 
@@ -221,6 +230,11 @@ public class VideoView extends BaseAdView {
         }
 
         changeState(State.PLAYING);
+        if (isCreativeDisplayed) {
+            // Showing it again would restart the player and report the start and the display a second time.
+            LogUtil.debug(TAG, "play() creative is already displayed");
+            return;
+        }
         adViewManager.show();
     }
 
