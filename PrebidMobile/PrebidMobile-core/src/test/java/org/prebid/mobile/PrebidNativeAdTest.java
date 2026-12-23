@@ -48,6 +48,10 @@ public class PrebidNativeAdTest {
         bid.put("adm", nativeAd.toString());
         assertNativeUrls(bid, "https://example.test/?plain=0.05&encoded=MC4wNQ==&legacy=0.05");
 
+        bid.getJSONObject("ext").put("origbidcpm", 0.2);
+        assertNativeUrls(bid, "https://example.test/?plain=0.2&encoded=MC4y&legacy=0.2");
+        bid.getJSONObject("ext").remove("origbidcpm");
+
         bid.remove("price");
         assertNativeUrls(bid, url);
         bid.put("price", 0.05);

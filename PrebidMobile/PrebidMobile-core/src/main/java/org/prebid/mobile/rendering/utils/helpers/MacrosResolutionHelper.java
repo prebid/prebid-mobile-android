@@ -61,15 +61,18 @@ public class MacrosResolutionHelper {
     }
 
     /**
-     * The bidder's own bid, {@code ext.origbidcpm}, for {@code ${AUCTION_PRICE}}. Prebid Server's bid adjustments
-     * change {@code price} but keep the original there; Prebid.js fills the macro with it too ({@code originalCpm}).
-     * Returns {@code null} when the bid has no numeric {@code ext.origbidcpm}; callers then use {@code price}.
+     * The bidder's own bid, {@code ext.origbidcpm}, for {@code ${AUCTION_PRICE}}. It is in the bidder's currency
+     * ({@code ext.origbidcur}), so it differs from {@code price} after currency conversion as well as after Prebid
+     * Server's bid adjustments: a 1.00 EUR bid in a USD auction gives 1.0, not the converted price. Prebid.js fills
+     * the macro the same way ({@code originalCpm || cpm}).
+     * Returns {@code null} when {@code ext.origbidcpm} is missing, zero or not a number; callers then use {@code price}.
      */
     @Nullable
     public static String originalBidPrice(@Nullable JSONObject bid) {
         JSONObject ext = bid != null ? bid.optJSONObject("ext") : null;
-        if (ext != null && ext.opt("origbidcpm") instanceof Number) {
-            return ext.optString("origbidcpm");
+        Object originalPrice = ext != null ? ext.opt("origbidcpm") : null;
+        if (originalPrice instanceof Number && ((Number) originalPrice).doubleValue() != 0) {
+            return originalPrice.toString();
         }
         return null;
     }

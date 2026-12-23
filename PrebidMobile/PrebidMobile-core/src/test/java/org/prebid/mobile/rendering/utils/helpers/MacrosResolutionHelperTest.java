@@ -29,6 +29,7 @@ import java.util.HashMap;
 import java.util.Map;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNull;
 
 public class MacrosResolutionHelperTest {
     private static final String MACROS_AUCTION_BID_ID = "\\$\\{AUCTION_BID_ID\\}"; // for test purpose
@@ -170,9 +171,11 @@ public class MacrosResolutionHelperTest {
     public void originalBidPrice_ReadsOrigbidcpmOnly() throws JSONException {
         assertEquals("0.32", MacrosResolutionHelper.originalBidPrice(
                 new JSONObject("{\"price\":0.272,\"ext\":{\"origbidcpm\":0.32}}")));
-        assertEquals(null, MacrosResolutionHelper.originalBidPrice(new JSONObject("{\"price\":0.272}")));
-        assertEquals(null, MacrosResolutionHelper.originalBidPrice(
+        assertNull(MacrosResolutionHelper.originalBidPrice(new JSONObject("{\"price\":0.272}")));
+        assertNull(MacrosResolutionHelper.originalBidPrice(
                 new JSONObject("{\"price\":0.272,\"ext\":{\"origbidcpm\":\"x\"}}")));
-        assertEquals(null, MacrosResolutionHelper.originalBidPrice(null));
+        assertNull(MacrosResolutionHelper.originalBidPrice(
+                new JSONObject("{\"price\":0.272,\"ext\":{\"origbidcpm\":0}}")));
+        assertNull(MacrosResolutionHelper.originalBidPrice(null));
     }
 }
