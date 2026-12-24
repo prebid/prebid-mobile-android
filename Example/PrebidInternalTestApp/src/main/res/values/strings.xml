@@ -121,6 +121,7 @@
     <string name="demo_bidding_in_app_interstitial_video_320_480_with_ad_configuration">Video Interstitial 320x480 With Ad Configuration (In-App)</string>
     <string name="demo_bidding_in_app_interstitial_video_320_480_end_card_with_ad_configuration">Video Interstitial 320x480 With End Card With Ad Configuration (In-App)</string>
     <string name="demo_bidding_in_app_interstitial_video_vertical_end_card">Video Interstitial Vertical With End Card (In-App)</string>
+    <string name="demo_bidding_in_app_interstitial_video_landscape_end_card">Video Interstitial Landscape With End Card (In-App)</string>
 
     <string name="demo_bidding_in_app_display_rewarded_default">Display Rewarded 320x480 (Default)</string>
     <string name="demo_bidding_in_app_display_rewarded_time">Display Rewarded 320x480 (5s to reward + 3s postreward + autoclose)</string>
@@ -407,6 +408,7 @@
     <string name="imp_prebid_id_video_interstitial_skipoffset">prebid-demo-video-interstitial-320-480-skip-offset</string>
     <string name="imp_prebid_id_video_interstitial_mraid_end_card">prebid-demo-video-interstitial-mraid-end-card</string>
     <string name="imp_prebid_id_video_interstitial_vertical">prebid-demo-video-interstitial-vertical-with-end-card</string>
+    <string name="imp_prebid_id_video_interstitial_landscape">prebid-demo-video-interstitial-landscape-with-end-card</string>
     <string name="imp_prebid_id_video_rewarded_320_480">prebid-demo-video-rewarded-320-480</string>
     <string name="imp_prebid_id_video_rewarded_end_card_320_480_with_ad_configuration">prebid-demo-video-rewarded-320-480-with-end-card-with-ad-configuration</string>
     <string name="imp_prebid_id_video_rewarded_end_card_320_480_original_api">prebid-demo-video-rewarded-320-480-original-api</string>
