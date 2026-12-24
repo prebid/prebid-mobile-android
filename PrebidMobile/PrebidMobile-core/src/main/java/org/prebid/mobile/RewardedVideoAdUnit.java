@@ -32,6 +32,8 @@ public class RewardedVideoAdUnit extends VideoBaseAdUnit {
     public RewardedVideoAdUnit(@NonNull String configId) {
         super(configId, EnumSet.of(AdFormat.VAST));
         configuration.addAdFormat(AdFormat.INTERSTITIAL);
+        configuration.setFullScreen(true);
+        configuration.setDisplayRequested(false);
         configuration.setRewarded(true);
         configuration.setAdPosition(AdPosition.FULLSCREEN);
         configuration.setPlacementType(PlacementType.INTERSTITIAL);

@@ -115,6 +115,8 @@ public class InterstitialAdUnit extends BaseInterstitialAdUnit {
 
         config.setConfigId(configId);
         config.setAdUnitFormats(adUnitFormats);
+        // Display maps to AdFormat.INTERSTITIAL. Without any formats the ad unit requests a display interstitial.
+        config.setDisplayRequested(config.getAdFormats().isEmpty() || config.isAdType(AdFormat.INTERSTITIAL));
         config.addAdFormat(AdFormat.INTERSTITIAL);
         init(config);
     }

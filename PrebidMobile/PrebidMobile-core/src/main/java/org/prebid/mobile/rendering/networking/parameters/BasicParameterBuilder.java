@@ -134,7 +134,7 @@ public class BasicParameterBuilder extends ParameterBuilder {
             if (adConfiguration.getNativeConfiguration() != null) {
                 setNativeImpValues(imp);
             }
-            if (adConfiguration.isAdType(AdFormat.BANNER) || adConfiguration.isAdType(AdFormat.INTERSTITIAL)) {
+            if (adConfiguration.isDisplayRequested()) {
                 setBannerImpValues(imp);
             }
             if (adConfiguration.isAdType(AdFormat.VAST)) {
@@ -294,7 +294,7 @@ public class BasicParameterBuilder extends ParameterBuilder {
         video.linearity = VIDEO_LINEARITY_LINEAR;
 
         //Interstitial video specific values
-        if (adConfiguration.isAdType(AdFormat.INTERSTITIAL)) {
+        if (adConfiguration.isFullScreen()) {
             video.playbackend = VIDEO_INTERSTITIAL_PLAYBACK_END;//On Video Completion or when Terminated by User
         } else {
             //Non-interstitial: could be 2 or 3, depending on playback end event
@@ -303,7 +303,7 @@ public class BasicParameterBuilder extends ParameterBuilder {
             video.playbackend = 2;
         }
 
-        if (adConfiguration.isAdType(AdFormat.INTERSTITIAL)) {
+        if (adConfiguration.isFullScreen()) {
             video.plcmt = Signals.Plcmt.Interstitial.getValue();
         }
         if (!adConfiguration.isPlacementTypeValid()) {
@@ -459,6 +459,15 @@ public class BasicParameterBuilder extends ParameterBuilder {
             banner.pos = adConfiguration.getAdPositionValue();
         }
 
+        // Prebid Server doesn't require sizes for an instl=1 banner. Any other banner needs them: without sizes
+        // Prebid Server rejects the whole request ("banner has no sizes"), the other formats included, unless the
+        // stored imp has them.
+        if (!banner.hasFormats() && !adConfiguration.isFullScreen() && !adConfiguration.isMissingBannerSizesLogged()) {
+            adConfiguration.setMissingBannerSizesLogged(true);
+            LogUtil.warning(TAG, "The banner has no sizes. Set them with BannerParameters.setAdSizes() or on the ad "
+                    + "unit, or Prebid Server rejects the request unless its stored imp has them.");
+        }
+
         imp.banner = banner;
     }
 
@@ -470,9 +479,8 @@ public class BasicParameterBuilder extends ParameterBuilder {
 
     private void setCommonImpValues(Imp imp, String uuid) {
         imp.id = uuid;
-        boolean isInterstitial = adConfiguration.isAdType(AdFormat.INTERSTITIAL);
         //Send 1 for interstitial/interstitial video and 0 for banners
-        imp.instl = isInterstitial ? 1 : 0;
+        imp.instl = adConfiguration.isFullScreen() ? 1 : 0;
         // 0 == embedded, 1 == native
         imp.clickBrowser = browserActivityAvailable ? 0 : 1;
         //set secure=1 for https or secure=0 for http

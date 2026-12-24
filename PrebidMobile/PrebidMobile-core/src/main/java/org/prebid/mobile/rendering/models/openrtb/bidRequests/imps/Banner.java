@@ -60,6 +60,10 @@ public class Banner extends BaseBid {
         formats.add(new Format(w, h));
     }
 
+    public boolean hasFormats() {
+        return !formats.isEmpty();
+    }
+
     @VisibleForTesting
     public HashSet<Format> getFormats() {
         return formats;

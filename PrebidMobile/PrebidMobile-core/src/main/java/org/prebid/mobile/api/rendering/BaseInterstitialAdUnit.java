@@ -240,6 +240,7 @@ public abstract class BaseInterstitialAdUnit {
     protected void init(AdUnitConfiguration adUnitConfiguration) {
         config = adUnitConfiguration;
         config.setAdPosition(AdPosition.FULLSCREEN);
+        config.setFullScreen(true);
 
         initPrebidRenderingSdk();
         initBidLoader();
