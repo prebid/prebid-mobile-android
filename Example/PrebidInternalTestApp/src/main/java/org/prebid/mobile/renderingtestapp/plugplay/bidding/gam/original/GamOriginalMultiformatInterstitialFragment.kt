@@ -34,6 +34,7 @@ import org.prebid.mobile.renderingtestapp.plugplay.bidding.base.BaseBidInterstit
 open class GamOriginalMultiformatInterstitialFragment : BaseBidInterstitialFragment() {
 
     companion object {
+        private const val TAG = "GamOriginalMultiformatInterstitial"
         private const val CONFIG_ID_BANNER = "prebid-demo-display-interstitial-320-480"
         private const val CONFIG_ID_VIDEO = "prebid-demo-video-interstitial-320-480-original-api"
     }
@@ -63,6 +64,8 @@ open class GamOriginalMultiformatInterstitialFragment : BaseBidInterstitialFragm
 
         val gamRequest = AdManagerAdRequest.Builder().build()
         prebidAdUnit?.fetchDemand(gamRequest, createPrebidRequest()) {
+            // The screen was closed during the auction.
+            if (view == null) return@fetchDemand
             AdManagerInterstitialAd.load(
                 requireContext(),
                 adUnitId,
@@ -111,8 +114,16 @@ open class GamOriginalMultiformatInterstitialFragment : BaseBidInterstitialFragm
     private fun createAdLoadCallback(): AdManagerInterstitialAdLoadCallback {
         return object : AdManagerInterstitialAdLoadCallback() {
             override fun onAdLoaded(adManagerInterstitialAd: AdManagerInterstitialAd) {
+                if (view == null) return
                 super.onAdLoaded(adManagerInterstitialAd)
                 events.loaded(true)
+                adManagerInterstitialAd.fullScreenContentCallback = createGamFullScreenContentCallback(
+                    TAG,
+                    onDisplayed = { events.displayed(true) },
+                    onClosed = { events.closed(true) },
+                    onClicked = { events.clicked(true) },
+                    onFailedToShow = { events.failed(true) }
+                )
                 displayAdCallback = {
                     adManagerInterstitialAd.show(requireActivity())
                 }
@@ -121,11 +132,20 @@ open class GamOriginalMultiformatInterstitialFragment : BaseBidInterstitialFragm
             }
 
             override fun onAdFailedToLoad(loadAdError: LoadAdError) {
+                if (view == null) return
                 super.onAdFailedToLoad(loadAdError)
                 events.failed(true)
                 binding.btnLoad.isEnabled = true
             }
         }
+    }
+
+    override fun onDestroyView() {
+        super.onDestroyView()
+        // Stops the auto-refresh of the ad unit and drops the ad of a closed screen.
+        prebidAdUnit?.destroy()
+        prebidAdUnit = null
+        displayAdCallback = null
     }
 
 }

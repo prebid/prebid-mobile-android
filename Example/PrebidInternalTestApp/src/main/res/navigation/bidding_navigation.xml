@@ -902,8 +902,8 @@
         android:label="GamOriginalMultiformatFragment" />
     <fragment
         android:id="@+id/gamOriginalMultiformatInterstitialFragment"
-        android:name="org.prebid.mobile.renderingtestapp.plugplay.bidding.gam.original.GamOriginalMultiformatRewardedFragment"
-        android:label="GamOriginalMultiformatRewardedFragment" />
+        android:name="org.prebid.mobile.renderingtestapp.plugplay.bidding.gam.original.GamOriginalMultiformatInterstitialFragment"
+        android:label="GamOriginalMultiformatInterstitialFragment" />
     <fragment
         android:id="@+id/gamOriginalMultiformatRewardedFragment"
         android:name="org.prebid.mobile.renderingtestapp.plugplay.bidding.gam.original.GamOriginalMultiformatRewardedFragment"

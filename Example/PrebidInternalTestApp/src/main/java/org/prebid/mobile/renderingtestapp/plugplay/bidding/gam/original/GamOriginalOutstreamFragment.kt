@@ -24,6 +24,8 @@ import com.google.android.gms.ads.LoadAdError
 import com.google.android.gms.ads.admanager.AdManagerAdRequest
 import com.google.android.gms.ads.admanager.AdManagerAdView
 import org.prebid.mobile.BannerAdUnit
+import org.prebid.mobile.Signals
+import org.prebid.mobile.VideoParameters
 import org.prebid.mobile.addendum.AdViewUtils
 import org.prebid.mobile.addendum.PbFindSizeError
 import org.prebid.mobile.api.data.AdUnitFormat
@@ -53,6 +55,12 @@ class GamOriginalOutstreamFragment : AdFragment() {
             height,
             EnumSet.of(AdUnitFormat.VIDEO)
         )
+        // The Original API sends only the video parameters the app sets, and OpenRTB requires mimes
+        adUnit?.videoParameters = VideoParameters(listOf("video/mp4")).apply {
+            protocols = listOf(Signals.Protocols.VAST_2_0)
+            playbackMethod = listOf(Signals.PlaybackMethod.AutoPlaySoundOff)
+            plcmt = Signals.Plcmt.Standalone
+        }
 
         gamView = AdManagerAdView(requireContext())
         gamView?.adUnitId = adUnitId
