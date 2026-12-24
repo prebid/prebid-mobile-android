@@ -747,7 +747,14 @@ public class AdResponseParserVast extends AdResponseParserBase {
     public String getClickThroughUrl(AdResponseParserVast parserVast, int index) {
 
         if (wrappedVASTXml != null) {
-            return wrappedVASTXml.getClickThroughUrl(wrappedVASTXml, index);
+            // An InLine ad without a ClickThrough takes the one of the closest Wrapper that has one
+            // (VAST 4.3, section 2.3.5.2). The responses closer to the InLine ad are asked first.
+            String clickThroughUrl = wrappedVASTXml.getClickThroughUrl(wrappedVASTXml, index);
+            if (Utils.isNotBlank(clickThroughUrl)) {
+                return clickThroughUrl;
+            }
+            String wrapperClickThroughUrl = findWrapperClickThroughUrl(parserVast.vast, getAdIndex(parserVast, index));
+            return wrapperClickThroughUrl != null ? wrapperClickThroughUrl : clickThroughUrl;
         } else {
 
             Ad ad = parserVast.vast.getAds().get(index);
@@ -756,6 +763,27 @@ public class AdResponseParserVast extends AdResponseParserBase {
             if (linear != null && linear.getVideoClicks() != null && linear.getVideoClicks().getClickThrough() != null) {
 
                 return linear.getVideoClicks().getClickThrough().getValue();
+            }
+        }
+        return null;
+    }
+
+    @Nullable
+    private static String findWrapperClickThroughUrl(VAST vast, int index) {
+        if (vast == null || vast.getAds() == null || index >= vast.getAds().size()) {
+            return null;
+        }
+        Wrapper wrapper = vast.getAds().get(index).getWrapper();
+        if (wrapper == null || wrapper.getCreatives() == null) {
+            return null;
+        }
+        for (Creative creative : wrapper.getCreatives()) {
+            Linear linear = creative.getLinear();
+            if (linear != null && linear.getVideoClicks() != null && linear.getVideoClicks().getClickThrough() != null) {
+                String clickThroughUrl = linear.getVideoClicks().getClickThrough().getValue();
+                if (Utils.isNotBlank(clickThroughUrl)) {
+                    return clickThroughUrl;
+                }
             }
         }
         return null;
