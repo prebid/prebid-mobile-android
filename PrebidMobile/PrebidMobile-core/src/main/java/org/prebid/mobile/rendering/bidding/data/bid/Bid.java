@@ -339,7 +339,7 @@ public class Bid {
             bid.type = prebidObject.getType();
         }
 
-        substituteMacros(bid);
+        substituteMacros(bid, jsonObject);
 
         return bid;
     }
@@ -378,8 +378,11 @@ public class Bid {
         return new int[0];
     }
 
-    private static void substituteMacros(Bid bid) {
-        Map<String, MacrosModel> macrosModelMap = MacrosResolutionHelper.auctionPriceMacros(String.valueOf(bid.getPrice()));
+    private static void substituteMacros(Bid bid, JSONObject jsonObject) {
+        String price = MacrosResolutionHelper.originalBidPrice(jsonObject);
+        Map<String, MacrosModel> macrosModelMap = MacrosResolutionHelper.auctionPriceMacros(
+                price != null ? price : String.valueOf(bid.getPrice())
+        );
         bid.adm = MacrosResolutionHelper.resolveAuctionMacros(bid.adm, macrosModelMap);
         bid.nurl = MacrosResolutionHelper.resolveAuctionMacros(bid.nurl, macrosModelMap);
     }
