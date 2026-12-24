@@ -25,24 +25,34 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
+import org.prebid.mobile.api.data.AdFormat;
 import org.prebid.mobile.api.exceptions.AdException;
 import org.prebid.mobile.configuration.AdUnitConfiguration;
 import org.prebid.mobile.rendering.bidding.data.bid.BidResponse;
+import org.prebid.mobile.rendering.loading.CreativeFactory;
+import org.prebid.mobile.rendering.loading.Transaction;
+import org.prebid.mobile.rendering.loading.TransactionManager;
 import org.prebid.mobile.rendering.models.CreativeVisibilityTracker;
 import org.prebid.mobile.rendering.models.internal.VisibilityTrackerResult;
 import org.prebid.mobile.rendering.models.ntv.NativeEventTracker;
 import org.prebid.mobile.rendering.utils.exposure.ViewExposure;
+import org.prebid.mobile.rendering.video.VideoCreative;
 import org.prebid.mobile.rendering.video.VideoCreativeView;
 import org.prebid.mobile.rendering.views.AdViewManager;
 import org.prebid.mobile.rendering.views.AdViewManagerListener;
 import org.prebid.mobile.rendering.views.video.VideoViewListener;
+import org.prebid.mobile.test.utils.ResourceUtils;
 import org.prebid.mobile.test.utils.WhiteBox;
 import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.annotation.Config;
 
+import java.util.Collections;
+import java.util.EnumSet;
+
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertTrue;
 import static org.mockito.Mockito.*;
 import static org.prebid.mobile.api.rendering.VideoView.State.*;
 
@@ -436,6 +446,85 @@ public class VideoViewTest {
         verifyNoInteractions(mockVideoViewListener);
     }
 
+    // The ad view manager displays the creative on its own once it is loaded, and the player may still be
+    // preparing when the view is first reported visible.
+    @Test
+    public void loadedAd_DisplayedOnLoad_BecomesVisible_DisplayedOnce() throws Exception {
+        VideoCreative mockCreative = mock(VideoCreative.class);
+        VideoView videoView = createVideoViewWithLoadedCreative(mockCreative);
+        verify(mockCreative).display();
+
+        becomeVisible(videoView);
+
+        verify(mockCreative).display();
+        verify(mockVideoViewListener).onDisplayed(videoView);
+        assertEquals(PLAYING, WhiteBox.getInternalState(videoView, "videoViewState"));
+    }
+
+    @Test
+    public void watchAgain_BecomesVisible_DisplayedAgain() throws Exception {
+        VideoCreative mockCreative = mock(VideoCreative.class);
+        VideoView videoView = createVideoViewWithLoadedCreative(mockCreative);
+        becomeVisible(videoView);
+        AdViewManager adViewManager = WhiteBox.getInternalState(videoView, "adViewManager");
+        adViewManager.creativeDidComplete(mockCreative);
+
+        // The "watch again" button is added on top of the creative.
+        videoView.getChildAt(videoView.getChildCount() - 1).performClick();
+        becomeVisible(videoView);
+
+        verify(mockCreative, times(2)).display();
+        verify(mockVideoViewListener, times(2)).onDisplayed(videoView);
+        assertEquals(PLAYING, WhiteBox.getInternalState(videoView, "videoViewState"));
+    }
+
+    // Loading a video bid narrows the formats of the configuration to video, so a multiformat banner replays
+    // the video like a video only one, and does not replay it on its own when it ends.
+    @Test
+    public void multiformatBanner_VideoWins_WatchAgain_DisplayedAgain() throws Exception {
+        AdUnitConfiguration configuration = new AdUnitConfiguration();
+        configuration.setAdFormats(EnumSet.of(AdFormat.BANNER, AdFormat.VAST));
+        VideoView videoView = new VideoView(context, configuration);
+        videoView.setVideoViewListener(mockVideoViewListener);
+        AdViewManager adViewManager = WhiteBox.getInternalState(videoView, "adViewManager");
+        TransactionManager transactionManager = WhiteBox.getInternalState(adViewManager, "transactionManager");
+
+        videoView.loadAd(configuration, ResourceUtils.convertResourceToString("vast_inline_linear.xml"));
+
+        Transaction loadingTransaction = WhiteBox.getInternalState(transactionManager, "latestTransaction");
+        assertTrue(loadingTransaction.getCreativeFactories().get(0).getCreative() instanceof VideoCreative);
+        // Stops the download of the media file, a loaded creative takes its place.
+        loadingTransaction.destroy();
+        VideoCreative mockCreative = mock(VideoCreative.class);
+        transactionManager.onTransactionSuccess(mockLoadedTransaction(mockCreative));
+        becomeVisible(videoView);
+        verify(mockCreative).display();
+
+        adViewManager.creativeDidComplete(mockCreative);
+        verify(mockCreative).display();
+
+        // The "watch again" button is added on top of the creative.
+        videoView.getChildAt(videoView.getChildCount() - 1).performClick();
+        becomeVisible(videoView);
+
+        verify(mockCreative, times(2)).display();
+        verify(mockVideoViewListener, times(2)).onDisplayed(videoView);
+        assertEquals(PLAYING, WhiteBox.getInternalState(videoView, "videoViewState"));
+    }
+
+    // Only the first ad of a view is displayed on load, the next ones wait for the view to be visible.
+    @Test
+    public void nextLoadedAd_BecomesVisible_Displayed() throws Exception {
+        VideoView videoView = createVideoViewWithLoadedCreative(mock(VideoCreative.class));
+        VideoCreative mockNextCreative = mock(VideoCreative.class);
+
+        loadCreative(videoView, mockNextCreative);
+        verify(mockNextCreative, never()).display();
+        becomeVisible(videoView);
+
+        verify(mockNextCreative).display();
+    }
+
     @Test
     public void failedToLoad_NotifyListener() {
         final AdException expectedException = new AdException(AdException.INTERNAL_ERROR, "message");
@@ -499,6 +588,47 @@ public class VideoViewTest {
         verify(mockVideoViewListener).onPlaybackResumed();
     }
     // endregion =============== AdViewManagerListener
+
+    private VideoView createVideoViewWithLoadedCreative(VideoCreative mockCreative) throws Exception {
+        VideoView videoView = new VideoView(context, new AdUnitConfiguration());
+        videoView.setVideoViewListener(mockVideoViewListener);
+        loadCreative(videoView, mockCreative);
+        return videoView;
+    }
+
+    private void loadCreative(VideoView videoView, VideoCreative mockCreative) throws Exception {
+        Transaction mockTransaction = mockLoadedTransaction(mockCreative);
+        TransactionManager mockTransactionManager = mock(TransactionManager.class);
+        when(mockTransactionManager.getCurrentCreative()).thenReturn(mockCreative);
+
+        AdUnitConfiguration configuration = new AdUnitConfiguration();
+        configuration.setAdFormat(AdFormat.VAST);
+        configuration.setBuiltInVideo(true);
+
+        AdViewManager adViewManager = WhiteBox.getInternalState(videoView, "adViewManager");
+        WhiteBox.setInternalState(adViewManager, "adConfiguration", configuration);
+        WhiteBox.setInternalState(adViewManager, "transactionManager", mockTransactionManager);
+        adViewManager.onFetchingCompleted(mockTransaction);
+    }
+
+    private Transaction mockLoadedTransaction(VideoCreative mockCreative) {
+        when(mockCreative.isVideo()).thenReturn(true);
+        when(mockCreative.isBuiltInVideo()).thenReturn(true);
+        when(mockCreative.isResolved()).thenReturn(true);
+        when(mockCreative.getCreativeView()).thenReturn(mock(VideoCreativeView.class));
+
+        CreativeFactory mockCreativeFactory = mock(CreativeFactory.class);
+        when(mockCreativeFactory.getCreative()).thenReturn(mockCreative);
+        Transaction mockTransaction = mock(Transaction.class);
+        when(mockTransaction.getCreativeFactories()).thenReturn(Collections.singletonList(mockCreativeFactory));
+        return mockTransaction;
+    }
+
+    private void becomeVisible(VideoView videoView) {
+        CreativeVisibilityTracker.VisibilityTrackerListener visibilityTrackerListener =
+            WhiteBox.getInternalState(videoView, "visibilityTrackerListener");
+        visibilityTrackerListener.onVisibilityChanged(VISIBLE_RESULT);
+    }
 
     private void changeVideoViewState(VideoView.State state) {
         WhiteBox.setInternalState(videoView, "videoViewState", state);
