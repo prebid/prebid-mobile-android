@@ -47,6 +47,34 @@ public class JsScriptStorageImpl implements JsScriptStorage {
         removeFile(new File(innerFolder, path));
     }
 
+    @Override
+    public void removeCachedOpenMeasurementScripts() {
+        File[] files = new File(innerFolder, JsScriptData.SCRIPTS_FOLDER).listFiles();
+        if (files != null) {
+            for (File file : files) {
+                if (file.isFile() && JsScriptData.isCachedOpenMeasurementScript(file.getName()) && file.delete()) {
+                    LogUtil.info(TAG, "Cached OM SDK script removed: " + file.getName());
+                }
+            }
+        }
+
+        // A key can outlive its file, so the keys are looked up on their own.
+        String folderPrefix = JsScriptData.SCRIPTS_FOLDER + "/";
+        SharedPreferences.Editor editor = null;
+        for (String key : preferences.getAll().keySet()) {
+            if (key.startsWith(folderPrefix)
+                    && JsScriptData.isCachedOpenMeasurementScript(key.substring(folderPrefix.length()))) {
+                if (editor == null) {
+                    editor = preferences.edit();
+                }
+                editor.remove(key);
+            }
+        }
+        if (editor != null) {
+            editor.apply();
+        }
+    }
+
     private void removeFile(File file) {
         try {
             boolean isFileRemoved = file.delete();

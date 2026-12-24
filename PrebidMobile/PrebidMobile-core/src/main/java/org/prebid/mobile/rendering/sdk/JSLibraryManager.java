@@ -30,7 +30,8 @@ import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Downloader and fetcher for JS scripts needed for the Prebid SDK (omsdk.js, mraid.js).
+ * Provides the JS scripts needed for the Prebid SDK: the OM SDK service script, which ships with the SDK,
+ * and mraid.js, which is downloaded once and stored.
  * Top level class for working with JS scripts.
  * <p>
  * Every disk access runs on a background thread, so the methods can be called from the main thread.
@@ -43,7 +44,17 @@ public class JSLibraryManager {
 
     private volatile String MRAIDscript = "";
     private volatile String OMSDKscirpt = "";
+    /**
+     * Whether the bundled OM SDK script was read, whether or not it could be used. Ads don't wait for a script
+     * that can't be used: they show without Open Measurement.
+     */
+    private volatile boolean bundledOMSDKScriptRead = false;
+    /**
+     * Used only on {@link #diskExecutor}.
+     */
+    private boolean cachedOMSDKScriptsRemoved = false;
     private final DownloaderFactory downloaderFactory;
+    private final BundledScriptLoader bundledOMSDKScriptLoader;
     /**
      * Used only on {@link #diskExecutor}, see {@link #getDownloader()}.
      */
@@ -58,15 +69,18 @@ public class JSLibraryManager {
         Context applicationContext = context.getApplicationContext();
         Context storageContext = applicationContext != null ? applicationContext : context;
         downloaderFactory = () -> JsScriptsDownloader.createDownloader(storageContext);
+        bundledOMSDKScriptLoader = () -> new BundledOpenMeasurementScript(storageContext).load();
         diskExecutor = createDiskExecutor();
     }
 
     @VisibleForTesting
     JSLibraryManager(
             DownloaderFactory downloaderFactory,
+            BundledScriptLoader bundledOMSDKScriptLoader,
             Executor diskExecutor
     ) {
         this.downloaderFactory = downloaderFactory;
+        this.bundledOMSDKScriptLoader = bundledOMSDKScriptLoader;
         this.diskExecutor = diskExecutor;
     }
 
@@ -83,7 +97,7 @@ public class JSLibraryManager {
 
     /**
      * @return true if the scripts are loaded. Otherwise, starts reading them from the disk,
-     * or downloading them if they are not there, and returns false.
+     * or downloading mraid.js if it is not there, and returns false.
      */
     public boolean checkIfScriptsDownloadedAndStartDownloadingIfNot() {
         if (areScriptsLoaded()) {
@@ -97,7 +111,7 @@ public class JSLibraryManager {
                 return;
             }
 
-            JsScriptsDownloader downloader = getDownloader();
+            JsScriptsDownloader downloader = loadBundledScriptAndGetDownloader();
             if (downloader.areScriptsDownloadedAlready()) {
                 readScripts(downloader);
                 return;
@@ -120,7 +134,7 @@ public class JSLibraryManager {
                 return;
             }
 
-            JsScriptsDownloader downloader = getDownloader();
+            JsScriptsDownloader downloader = loadBundledScriptAndGetDownloader();
             if (downloader.areScriptsDownloadedAlready()) {
                 readScripts(downloader);
             }
@@ -131,12 +145,58 @@ public class JSLibraryManager {
         return MRAIDscript;
     }
 
+    /**
+     * @return the OM SDK service script, or an empty string if it isn't loaded or the bundled one can't be used.
+     */
     public String getOMSDKScript() {
         return OMSDKscirpt;
     }
 
     private boolean areScriptsLoaded() {
-        return !OMSDKscirpt.isEmpty() && !MRAIDscript.isEmpty();
+        return bundledOMSDKScriptRead && !MRAIDscript.isEmpty();
+    }
+
+    private JsScriptsDownloader loadBundledScriptAndGetDownloader() {
+        loadBundledOMSDKScript();
+        JsScriptsDownloader downloader = getDownloader();
+        removeCachedOMSDKScripts(downloader);
+        return downloader;
+    }
+
+    private void loadBundledOMSDKScript() {
+        if (bundledOMSDKScriptRead) {
+            return;
+        }
+
+        String script = null;
+        try {
+            script = bundledOMSDKScriptLoader.load();
+        } catch (Throwable throwable) {
+            LogUtil.error(TAG, "Can't load the bundled OM SDK service script", throwable);
+        }
+        if (script != null) {
+            OMSDKscirpt = script;
+        } else {
+            LogUtil.error(TAG, "Ads are shown without Open Measurement");
+        }
+        bundledOMSDKScriptRead = true;
+    }
+
+    /**
+     * Earlier SDK versions downloaded the OM SDK script. Those copies are deleted once the bundled script is known
+     * to work, and kept otherwise.
+     */
+    private void removeCachedOMSDKScripts(JsScriptsDownloader downloader) {
+        if (cachedOMSDKScriptsRemoved || OMSDKscirpt.isEmpty()) {
+            return;
+        }
+
+        cachedOMSDKScriptsRemoved = true;
+        try {
+            downloader.removeCachedOpenMeasurementScripts();
+        } catch (Throwable throwable) {
+            LogUtil.error(TAG, "Can't remove the cached OM SDK scripts", throwable);
+        }
     }
 
     /**
@@ -151,14 +211,12 @@ public class JSLibraryManager {
     }
 
     private void readScripts(JsScriptsDownloader downloader) {
-        String openMeasurementScript = downloader.readFile(JsScriptData.openMeasurementData);
         String mraidScript = downloader.readFile(JsScriptData.mraidData);
-        if (openMeasurementScript == null || mraidScript == null) {
+        if (mraidScript == null) {
             LogUtil.error(TAG, "Can't read JS scripts");
             return;
         }
 
-        OMSDKscirpt = openMeasurementScript;
         MRAIDscript = mraidScript;
     }
 
@@ -188,6 +246,17 @@ public class JSLibraryManager {
     interface DownloaderFactory {
 
         JsScriptsDownloader create();
+
+    }
+
+    @VisibleForTesting
+    interface BundledScriptLoader {
+
+        /**
+         * @return the script, or null if it can't be used.
+         */
+        @Nullable
+        String load();
 
     }
 

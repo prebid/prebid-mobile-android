@@ -221,14 +221,16 @@ function finalizeUploadToPortal() {
   echoX "Finalizing upload to Central Publisher Portal (namespace: ${NAMESPACE})"
 
   load_maven_central_creds
-  echoX "${CENTRAL_USERNAME:?CENTRAL_USERNAME not set}" : "${CENTRAL_PASSWORD:?CENTRAL_PASSWORD not set}"
+  : "${CENTRAL_USERNAME:?CENTRAL_USERNAME not set}" "${CENTRAL_PASSWORD:?CENTRAL_PASSWORD not set}"
 
   local TOKEN
   TOKEN=$(printf "%s:%s" "$CENTRAL_USERNAME" "$CENTRAL_PASSWORD" | base64 | tr -d '\n')
 
-  curl -sSf -X POST \
+  # curl reads the header from stdin (-H @-, curl 7.55+), so the token stays out of its command line, which other
+  # processes can read. printf is a shell builtin, so it doesn't show up there either.
+  printf 'Authorization: Bearer %s\n' "$TOKEN" | curl -sSf -X POST \
     "https://ossrh-staging-api.central.sonatype.com/manual/upload/defaultRepository/${NAMESPACE}?publishing_type=user_managed" \
-    -H "Authorization: Bearer ${TOKEN}" \
+    -H @- \
     -H "Content-Length: 0"
 }
 
@@ -247,7 +249,7 @@ function setupGPG() {
   fi
 
   read -r -s -p "GPG passphrase for '${GPG_KEYNAME}': " GPG_PASSPHRASE
-  echoX $GPG_PASSPHRASE
+  echo
 
   export GPG_TTY=${GPG_TTY:-$(tty || true)}
 }
