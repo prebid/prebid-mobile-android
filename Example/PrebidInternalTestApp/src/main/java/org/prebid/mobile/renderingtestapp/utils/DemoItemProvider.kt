@@ -1019,7 +1019,7 @@ class DemoItemProvider private constructor() {
                     ppmInterstitialAction,
                     ppmVideoTagList,
                     createBannerBundle(
-                        R.string.imp_prebid_id_video_interstitial_vertical,
+                        R.string.imp_prebid_id_video_interstitial_landscape,
                         null,
                         MIN_WIDTH_PERC,
                         MIN_HEIGHT_PERC
@@ -1074,7 +1074,7 @@ class DemoItemProvider private constructor() {
                     ppmRewardedAction,
                     ppmVideoTagList,
                     createBannerBundle(
-                        R.string.imp_prebid_id_video_rewarded_320_480,
+                        R.string.imp_prebid_id_video_rewarded_without_end_card_320_480,
                         null,
                         MIN_WIDTH_PERC,
                         MIN_HEIGHT_PERC
@@ -1100,7 +1100,7 @@ class DemoItemProvider private constructor() {
                     ppmRewardedAction,
                     ppmVideoTagList,
                     createBannerBundle(
-                        R.string.imp_prebid_id_video_rewarded_end_card_320_480,
+                        R.string.imp_prebid_id_video_rewarded_320_480,
                         null,
                         MIN_WIDTH_PERC,
                         MIN_HEIGHT_PERC
@@ -1401,7 +1401,7 @@ class DemoItemProvider private constructor() {
                     gamBannerTagList,
                     createBannerBundle(
                         R.string.imp_prebid_id_no_bids,
-                        null,
+                        R.string.adunit_gam_banner_320_50_no_bids,
                         320,
                         50
                     )
@@ -1626,7 +1626,7 @@ class DemoItemProvider private constructor() {
                     gamInterstitialAction,
                     gamVideoTagList,
                     createBannerBundle(
-                        R.string.imp_prebid_id_video_interstitial_320_480,
+                        R.string.imp_prebid_id_video_interstitial_320_480_with_ad_configuration,
                         R.string.adunit_gam_interstitial_video_320_480_app_event,
                         MIN_WIDTH_PERC,
                         MIN_HEIGHT_PERC
@@ -1665,7 +1665,7 @@ class DemoItemProvider private constructor() {
                     gamRewardedAction,
                     gamVideoTagList,
                     createBannerBundle(
-                        R.string.imp_prebid_id_video_rewarded_320_480,
+                        R.string.imp_prebid_id_video_rewarded_without_end_card_320_480,
                         R.string.adunit_gam_video_rewarded_320_480_metadata,
                         MIN_WIDTH_PERC,
                         MIN_HEIGHT_PERC
@@ -1678,7 +1678,7 @@ class DemoItemProvider private constructor() {
                     gamRewardedAction,
                     gamVideoTagList,
                     createBannerBundle(
-                        R.string.imp_prebid_id_video_rewarded_end_card_320_480,
+                        R.string.imp_prebid_id_video_rewarded_320_480,
                         R.string.adunit_gam_video_rewarded_320_480_metadata,
                         MIN_WIDTH_PERC,
                         MIN_HEIGHT_PERC
@@ -1704,7 +1704,7 @@ class DemoItemProvider private constructor() {
                     gamRewardedAction,
                     gamVideoTagList,
                     createBannerBundle(
-                        R.string.imp_prebid_id_video_rewarded_end_card_320_480,
+                        R.string.imp_prebid_id_video_rewarded_320_480,
                         R.string.adunit_gam_video_rewarded_320_480_random,
                         MIN_WIDTH_PERC,
                         MIN_HEIGHT_PERC
@@ -2100,7 +2100,7 @@ class DemoItemProvider private constructor() {
                     adMobRewardedAction,
                     adMobVideoTagList,
                     createBannerBundle(
-                        R.string.imp_prebid_id_video_rewarded_end_card_320_480,
+                        R.string.imp_prebid_id_video_rewarded_320_480,
                         R.string.admob_rewarded_bidding_ad_unit_id_adapter,
                         320, 480
                     )
@@ -2124,7 +2124,7 @@ class DemoItemProvider private constructor() {
                     adMobRewardedAction,
                     adMobVideoTagList,
                     createBannerBundle(
-                        R.string.imp_prebid_id_video_rewarded_320_480,
+                        R.string.imp_prebid_id_video_rewarded_without_end_card_320_480,
                         R.string.admob_rewarded_bidding_ad_unit_id_adapter,
                         320, 480
                     )
@@ -2136,7 +2136,7 @@ class DemoItemProvider private constructor() {
                     adMobRewardedRandomAction,
                     adMobVideoTagList,
                     createBannerBundle(
-                        R.string.imp_prebid_id_video_rewarded_end_card_320_480,
+                        R.string.imp_prebid_id_video_rewarded_320_480,
                         R.string.admob_rewarded_bidding_ad_unit_id_adapter,
                         320, 480
                     )
@@ -2148,7 +2148,7 @@ class DemoItemProvider private constructor() {
                     adMobRewardedAction,
                     adMobVideoTagList,
                     createBannerBundle(
-                        R.string.imp_prebid_id_video_rewarded_end_card_320_480,
+                        R.string.imp_prebid_id_video_rewarded_320_480_with_ad_configuration,
                         R.string.admob_rewarded_bidding_ad_unit_id_adapter,
                         320, 480
                     )
@@ -2441,7 +2441,7 @@ class DemoItemProvider private constructor() {
                     maxInterstitialAction,
                     maxVideoInterstitialTagList,
                     createBannerBundle(
-                        R.string.imp_prebid_id_video_interstitial_320_480,
+                        R.string.imp_prebid_id_video_interstitial_320_480_with_ad_configuration,
                         R.string.max_interstitial_ad_unit_id,
                         320, 480
                     ).apply { putBoolean(MaxInterstitialFragment.ARG_IS_VIDEO, true) }
@@ -2517,7 +2517,7 @@ class DemoItemProvider private constructor() {
                     maxRewardedAction,
                     maxVideoInterstitialTagList,
                     createBannerBundle(
-                        R.string.imp_prebid_id_video_rewarded_end_card_320_480,
+                        R.string.imp_prebid_id_video_rewarded_without_end_card_320_480,
                         R.string.max_rewarded_ad_unit_id,
                         320, 480
                     )

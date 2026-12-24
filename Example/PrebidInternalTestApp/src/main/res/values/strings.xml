@@ -408,10 +408,11 @@
     <string name="imp_prebid_id_video_interstitial_skipoffset">prebid-demo-video-interstitial-320-480-skip-offset</string>
     <string name="imp_prebid_id_video_interstitial_mraid_end_card">prebid-demo-video-interstitial-mraid-end-card</string>
     <string name="imp_prebid_id_video_interstitial_vertical">prebid-demo-video-interstitial-vertical-with-end-card</string>
-    <string name="imp_prebid_id_video_rewarded_end_card_320_480">prebid-demo-video-rewarded-320-480</string>
+    <string name="imp_prebid_id_video_interstitial_landscape">prebid-demo-video-interstitial-landscape-with-end-card</string>
+    <string name="imp_prebid_id_video_rewarded_320_480">prebid-demo-video-rewarded-320-480</string>
     <string name="imp_prebid_id_video_rewarded_end_card_320_480_with_ad_configuration">prebid-demo-video-rewarded-320-480-with-end-card-with-ad-configuration</string>
     <string name="imp_prebid_id_video_rewarded_end_card_320_480_original_api">prebid-demo-video-rewarded-320-480-original-api</string>
-    <string name="imp_prebid_id_video_rewarded_320_480">prebid-demo-video-rewarded-320-480-without-end-card</string>
+    <string name="imp_prebid_id_video_rewarded_without_end_card_320_480">prebid-demo-video-rewarded-320-480-without-end-card</string>
     <string name="imp_prebid_id_video_rewarded_320_480_with_ad_configuration">prebid-demo-video-rewarded-320-480-with-ad-configuration</string>
     <string name="imp_prebid_id_mraid_resize">prebid-demo-mraid-resize</string>
     <string name="imp_prebid_id_mraid_resize_with_errors">prebid-demo-mraid-resize-with-errors</string>

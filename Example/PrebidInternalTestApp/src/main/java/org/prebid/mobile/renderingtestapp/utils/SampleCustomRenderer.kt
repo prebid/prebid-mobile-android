@@ -84,7 +84,9 @@ class SampleCustomRenderer : PrebidMobilePluginRenderer {
             onClick = { displayViewListener.onAdClicked() },
             onClosed = { displayViewListener.onAdClosed() }
         )
-        bannerView.post { displayViewListener.onAdLoaded() }
+        // Not bannerView.post(): that waits until the view is attached, and AdMob and MAX attach it only once the
+        // ad has loaded. Posted, so the caller has the view by the time the load is reported.
+        Handler(Looper.getMainLooper()).post { displayViewListener.onAdLoaded() }
 
         val visibilityChecker = ViewVisibilityObserver(bannerView) {
             // Dispatch additional event listener based on criteria from ViewVisibilityObserver
