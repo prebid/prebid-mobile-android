@@ -42,6 +42,8 @@ public class AdWebViewClient extends WebViewClient {
     private boolean loadingFinished = true;
 
     private HashSet<String> urls = new HashSet<>();
+    // URLs that were iframe clicks. Kept apart from urls: urls holds what the ad loaded on its own.
+    private final HashSet<String> clickUrls = new HashSet<>();
     private String pageUrl;
     private ArrayList<ActionUrl> actionUrls = new ArrayList<>();
 
@@ -113,9 +115,7 @@ public class AdWebViewClient extends WebViewClient {
             // Need to check webViewBase.containsIFrame() because displayed ad could contain another
             // injected script (for example OpenMeasurement) that initializes own resources.
             // Otherwise, we could get an error: jira/browse/MOBILE-5100
-            if (webViewBase.containsIFrame() && webViewBase.isClicked() && !urls.contains(url) && view.getHitTestResult() != null && (view.getHitTestResult()
-                                                                                                                                          .getType() == SRC_ANCHOR_TYPE || view.getHitTestResult()
-                                                                                                                                                                               .getType() == SRC_IMAGE_ANCHOR_TYPE)) {
+            if (webViewBase.containsIFrame() && webViewBase.isClicked() && !urls.contains(url) && isTouchedLinkNavigation(webViewBase, url)) {
 
                 // The tap navigated the ad's iframe. Stop that navigation and treat it as
                 // the click directly. Re-loading the URL into the WebView and waiting for
@@ -126,10 +126,16 @@ public class AdWebViewClient extends WebViewClient {
                 handleWebViewClick(url, webViewBase);
                 // Not added to urls: a later tap on the same link is a new click. Repeated
                 // loads of this navigation are already rejected by isClicked() above.
+                clickUrls.add(url);
                 return;
             }
 
-            urls.add(url);
+            // A click URL is never remembered as already loaded. A link that navigates on
+            // touchstart navigates again from its click event, after the tap is used. Remembered,
+            // that load would block every later tap on the same link.
+            if (!clickUrls.contains(url)) {
+                urls.add(url);
+            }
             super.onLoadResource(view, url);
         }
         catch (Exception e) {
@@ -199,6 +205,37 @@ public class AdWebViewClient extends WebViewClient {
     }
 
 
+    /**
+     * Returns true when {@code url} is where the touched link points.
+     * <p>
+     * The touch flag and an anchor hit test alone don't tie a load to the tap. A tap on a link
+     * that doesn't navigate ({@code href="#"}), a link whose onclick fires a tracking pixel, or a
+     * long-press leave both set, and the next resource the creative loads
+     * (a carousel image, the pixel) would be opened in the browser and counted as the click.
+     * <p>
+     * Limitation: the href is taken when the finger goes down. A creative that changes where the
+     * link goes after that ({@code onclick="this.href=clickTag"}, {@code location.href=...} from
+     * an {@code href="#"} link, a timestamp added in onclick) is not matched, so that navigation
+     * loads inside the ad and no click is counted. A false click is the worse error for an ad.
+     */
+    private static boolean isTouchedLinkNavigation(WebViewBase view, String url) {
+        WebView.HitTestResult hitTestResult = view.getHitTestResult();
+        if (url == null || hitTestResult == null) {
+            return false;
+        }
+        int type = hitTestResult.getType();
+        if (type != SRC_ANCHOR_TYPE && type != SRC_IMAGE_ANCHOR_TYPE) {
+            return false;
+        }
+        String href = view.getTouchedLinkHref();
+        return href != null && withoutFragment(url).equals(withoutFragment(href));
+    }
+
+    private static String withoutFragment(String url) {
+        int hash = url.indexOf('#');
+        return hash < 0 ? url : url.substring(0, hash);
+    }
+
     private void reloadUrl(WebView view, String s) {
         view.stopLoading();
 
@@ -211,7 +248,10 @@ public class AdWebViewClient extends WebViewClient {
         // touch flag and the last hit test stay set, so the next resource the creative loads
         // (a carousel image, a pixel) would open the browser and count a click with no new tap.
         webViewBase.setIsClicked(false);
-        urls.clear();
+        // urls is kept. It holds what the ad loaded before, including the creative's own page.
+        // Clearing it let a later tap on an href="#" Replay button, whose onclick reloads the
+        // iframe, count the reload as a click and open the creative itself in the browser.
+        // Keeping it, the ad behaves after a click as it did before the first one.
 
         loadingFinished = false;
 
@@ -220,7 +260,6 @@ public class AdWebViewClient extends WebViewClient {
 
         if (webViewBase.canHandleClick()) {
             loadingFinished = true;
-            urls.clear();
 
             //all(generally non-mraid) comes here - open/click here
             webViewBase.mraidListener.openExternalLink(url);

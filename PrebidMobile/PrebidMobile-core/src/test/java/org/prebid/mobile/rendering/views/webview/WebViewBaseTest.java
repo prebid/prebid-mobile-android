@@ -191,6 +191,7 @@ public class WebViewBaseTest {
         );
 
         webViewBase.loadAd();
+        dispatchTouch(MotionEvent.ACTION_DOWN);
         assertTrue(webViewBase.dispatchTouchEvent(motionEvent));
         assertTrue(webViewBase.isClicked());
     }
@@ -214,6 +215,33 @@ public class WebViewBaseTest {
         dispatchTouch(MotionEvent.ACTION_CANCEL);
 
         assertFalse(webViewBase.isClicked());
+    }
+
+    @Test
+    public void touch_linkThatNavigatedOnTouchStart_isNotArmedAgainByUp() {
+        webViewBase.loadAd();
+
+        dispatchTouch(MotionEvent.ACTION_DOWN);
+        // The creative navigated on touchstart, and handling that click cleared the flag.
+        webViewBase.setIsClicked(false);
+        dispatchTouch(MotionEvent.ACTION_UP);
+
+        assertFalse(webViewBase.isClicked());
+    }
+
+    @Test
+    public void touch_moveOrUpWithoutDown_doesNotArmTheClick() {
+        webViewBase.loadAd();
+
+        dispatchTouch(MotionEvent.ACTION_MOVE);
+        dispatchTouch(MotionEvent.ACTION_UP);
+
+        assertFalse(webViewBase.isClicked());
+    }
+
+    @Test
+    public void getTouchedLinkHref_noLinkTouched_returnsNull() {
+        assertNull(webViewBase.getTouchedLinkHref());
     }
 
     private void dispatchTouch(int action) {
