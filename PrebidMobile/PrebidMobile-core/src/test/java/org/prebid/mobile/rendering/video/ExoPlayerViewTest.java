@@ -158,6 +158,35 @@ public class ExoPlayerViewTest {
     }
 
     @Test
+    public void isPlaybackActive_PreparingOrReady_True() {
+        // Preparing: the player hasn't rendered a frame yet, but starts on its own once it is ready
+        when(mockExoPlayer.isPlaying()).thenReturn(false);
+        when(mockExoPlayer.getPlaybackState()).thenReturn(Player.STATE_BUFFERING);
+        assertFalse(exoPlayerView.isPlaying());
+        assertTrue(exoPlayerView.isPlaybackActive());
+
+        when(mockExoPlayer.getPlaybackState()).thenReturn(Player.STATE_READY);
+        assertTrue(exoPlayerView.isPlaybackActive());
+    }
+
+    @Test
+    public void isPlaybackActive_PausedOrFinished_False() {
+        // pause() stops the player, which moves it to STATE_IDLE
+        when(mockExoPlayer.getPlaybackState()).thenReturn(Player.STATE_IDLE);
+        assertFalse(exoPlayerView.isPlaybackActive());
+
+        when(mockExoPlayer.getPlaybackState()).thenReturn(Player.STATE_ENDED);
+        assertFalse(exoPlayerView.isPlaybackActive());
+    }
+
+    @Test
+    public void isPlaybackActive_NoPlayer_False() {
+        exoPlayerView.destroy();
+
+        assertFalse(exoPlayerView.isPlaybackActive());
+    }
+
+    @Test
     public void destroy() throws IllegalAccessException {
         AdViewProgressUpdateTask mockAdViewProgressUpdateTask = mock(AdViewProgressUpdateTask.class);
         WhiteBox.field(ExoPlayerView.class, "adViewProgressUpdateTask").set(exoPlayerView, mockAdViewProgressUpdateTask);

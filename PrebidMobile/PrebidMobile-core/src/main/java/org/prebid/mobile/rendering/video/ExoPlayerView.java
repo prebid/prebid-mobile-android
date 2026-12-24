@@ -94,6 +94,21 @@ public class ExoPlayerView extends PlayerView implements VideoPlayerView {
         return player != null && player.isPlaying();
     }
 
+    /**
+     * True while the player prepares the media file, plays it, or waits for more of it. Unlike
+     * {@link #isPlaying()}, it holds before the first frame as well: the player starts on its own
+     * once it is ready, so a pause requested in that window has to stop it too. False once the
+     * player is paused, has finished or failed, and before {@link #start(float)}.
+     */
+    public boolean isPlaybackActive() {
+        if (player == null) {
+            return false;
+        }
+
+        int playbackState = player.getPlaybackState();
+        return playbackState == Player.STATE_BUFFERING || playbackState == Player.STATE_READY;
+    }
+
     @Override
     public void unMute() {
         setVolume(DEFAULT_INITIAL_VIDEO_VOLUME);

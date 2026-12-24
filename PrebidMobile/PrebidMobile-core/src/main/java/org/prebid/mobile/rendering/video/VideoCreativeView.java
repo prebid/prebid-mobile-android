@@ -170,6 +170,13 @@ public class VideoCreativeView extends RelativeLayout {
         return exoPlayerView.isPlaying();
     }
 
+    /**
+     * True while the video prepares, plays or waits for more data, see {@link ExoPlayerView#isPlaybackActive()}.
+     */
+    public boolean isPlaybackActive() {
+        return exoPlayerView.isPlaybackActive();
+    }
+
     public boolean hasVideoStarted() {
         return exoPlayerView.getCurrentPosition() != -1;
     }
