@@ -549,7 +549,7 @@ public class BaseJSInterface implements JSInterface {
         jsExecutor.executeSetCurrentPosition(screenMetrics.getCurrentAdRectDips());
         jsExecutor.executeSetDefaultPosition(screenMetrics.getDefaultAdRectDips());
 
-        jsExecutor.executeOnSizeChange(screenMetrics.getCurrentAdRect());
+        jsExecutor.executeOnSizeChange(screenMetrics.getCurrentAdRectDips());
     }
 
     private void notifyMraidEventHandler(String action, @Nullable String actionHelper) {

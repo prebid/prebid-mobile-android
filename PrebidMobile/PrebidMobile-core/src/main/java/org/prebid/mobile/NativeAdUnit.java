@@ -1,5 +1,6 @@
 package org.prebid.mobile;
 
+import android.text.TextUtils;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.annotation.VisibleForTesting;
@@ -266,7 +267,11 @@ public class NativeAdUnit extends AdUnit {
         Bid winningBid = response.getWinningBid();
         if (winningBid == null) return;
 
-        ServerConnection.fireAndForget(winningBid.getNurl());
+        // nurl is optional: without it there is nothing to send.
+        String nurl = winningBid.getNurl();
+        if (TextUtils.isEmpty(nurl)) return;
+
+        ServerConnection.fireAndForget(nurl);
     }
 
 }

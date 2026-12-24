@@ -20,25 +20,26 @@ import android.os.Bundle;
 import com.google.android.gms.ads.admanager.AdManagerAdRequest;
 import com.google.android.gms.ads.nativead.NativeAd;
 import com.google.android.gms.ads.nativead.NativeCustomFormatAd;
-import org.prebid.mobile.LogUtil;
 import org.prebid.mobile.NativeAdUnit;
 import org.prebid.mobile.eventhandlers.AdManagerRequestConfiguration;
 import org.prebid.mobile.rendering.bidding.data.bid.Bid;
 
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.Map;
+import java.util.Objects;
+import java.util.WeakHashMap;
 
 public class GamUtils {
 
-    private static final String TAG = GamUtils.class.getSimpleName();
-    static final HashSet<String> RESERVED_KEYS;
+    // Track the actual targeting bundle because requests built from the same GAM builder can share it.
+    private static final Map<Bundle, Map<String, TargetingChange>> appliedTargeting = new WeakHashMap<>();
     private static final String KEY_IS_PREBID_CREATIVE = "isPrebid";
 
-    static {
-        RESERVED_KEYS = new HashSet<>();
-    }
-
+    /**
+     * Replaces the Prebid targeting of the request with the keywords in {@code extras}.
+     * An empty bundle clears keywords previously applied by this helper. Targeting supplied
+     * by the publisher or by the Original API's {@code fetchDemand(adRequest)} is preserved.
+     */
     public static void prepare(AdManagerAdRequest adRequest, Bundle extras) {
         Map<String, String> keywords = new HashMap<>();
         for (String key : extras.keySet()) {
@@ -54,17 +55,36 @@ public class GamUtils {
     }
 
     public static void handleGamCustomTargetingUpdate(AdManagerAdRequest adRequest, Map<String, String> keywords) {
-        removeUsedCustomTargetingForGam(adRequest);
-
-        if (keywords == null || keywords.isEmpty()) {
-            LogUtil.error(TAG, "prepare: Failed. Result contains invalid keywords");
-            return;
-        }
-
         Bundle bundle = adRequest.getCustomTargeting();
-        for (String key : keywords.keySet()) {
-            bundle.putString(key, keywords.get(key));
-            addReservedKeys(key);
+        synchronized (appliedTargeting) {
+            Map<String, TargetingChange> previousChanges = appliedTargeting.remove(bundle);
+            if (previousChanges != null) {
+                for (Map.Entry<String, TargetingChange> entry : previousChanges.entrySet()) {
+                    String key = entry.getKey();
+                    TargetingChange change = entry.getValue();
+                    // Keep updates made outside this helper since the previous call.
+                    if (bundle.containsKey(key) && Objects.equals(bundle.getString(key), change.appliedValue)) {
+                        if (change.previousValue == null) {
+                            bundle.remove(key);
+                        } else {
+                            bundle.putString(key, change.previousValue);
+                        }
+                    }
+                }
+            }
+
+            if (keywords == null || keywords.isEmpty()) {
+                return;
+            }
+
+            Map<String, TargetingChange> changes = new HashMap<>();
+            for (Map.Entry<String, String> entry : keywords.entrySet()) {
+                String key = entry.getKey();
+                String value = entry.getValue();
+                changes.put(key, new TargetingChange(bundle.getString(key), value));
+                bundle.putString(key, value);
+            }
+            appliedTargeting.put(bundle, changes);
         }
     }
 
@@ -105,18 +125,13 @@ public class GamUtils {
         return isPrebidValue != null && "1".contentEquals(isPrebidValue);
     }
 
-    private static void removeUsedCustomTargetingForGam(AdManagerAdRequest adRequestObj) {
-        Bundle bundle = adRequestObj.getCustomTargeting();
-        if (RESERVED_KEYS != null) {
-            for (String key : RESERVED_KEYS) {
-                bundle.remove(key);
-            }
-        }
-    }
+    private static final class TargetingChange {
+        private final String previousValue;
+        private final String appliedValue;
 
-    private static void addReservedKeys(String key) {
-        synchronized (RESERVED_KEYS) {
-            RESERVED_KEYS.add(key);
+        private TargetingChange(String previousValue, String appliedValue) {
+            this.previousValue = previousValue;
+            this.appliedValue = appliedValue;
         }
     }
 }
