@@ -218,6 +218,55 @@ public class CreativeFactoryTest {
         creativeResolutionListener.creativeReady(mock(AbstractCreative.class));
 
         verify(mockCreativeFactoryListener, never()).onSuccess();
+        verify(mockCreativeFactoryListener, never()).onFailure(any());
+    }
+
+    // R13 in #1093: a creative that finishes loading after the timeout used to fail the ad a second time.
+    @Test
+    public void creativeReadyAfterTimeout_reportsTheTimeoutOnly() throws Exception {
+        queueDownloads();
+        CreativeFactory creativeFactory = createVastFactory(mock(TrackingManager.class), UNREACHABLE_MEDIA_URL);
+        Runnable timeout = startWithMockTimeout(creativeFactory);
+        AbstractCreative creative = creativeFactory.getCreative();
+
+        timeout.run();
+        creative.getResolutionListener().creativeReady(creative);
+
+        ArgumentCaptor<AdException> failure = ArgumentCaptor.forClass(AdException.class);
+        verify(mockListener).onFailure(failure.capture());
+        assertTrue(failure.getValue().getMessage().contains("Creative factory Timeout"));
+        verify(mockListener, never()).onSuccess();
+    }
+
+    @Test
+    public void creativeFailedAfterTimeout_reportsTheTimeoutOnly() throws Exception {
+        queueDownloads();
+        CreativeFactory creativeFactory = createVastFactory(mock(TrackingManager.class), UNREACHABLE_MEDIA_URL);
+        Runnable timeout = startWithMockTimeout(creativeFactory);
+        AbstractCreative creative = creativeFactory.getCreative();
+
+        timeout.run();
+        creative.getResolutionListener().creativeFailed(new AdException(AdException.INTERNAL_ERROR, "late failure"));
+
+        ArgumentCaptor<AdException> failure = ArgumentCaptor.forClass(AdException.class);
+        verify(mockListener).onFailure(failure.capture());
+        assertTrue(failure.getValue().getMessage().contains("Creative factory Timeout"));
+        verify(mockListener, never()).onSuccess();
+    }
+
+    @Test
+    public void creativeReadyOrFailed_cancelsTheTimeout() throws Exception {
+        CreativeFactory mockCreativeFactory = mock(CreativeFactory.class);
+        Handler mockHandler = mock(Handler.class);
+        WhiteBox.field(CreativeFactory.class, "listener").set(mockCreativeFactory, mock(CreativeFactory.Listener.class));
+        WhiteBox.field(CreativeFactory.class, "timeoutHandler").set(mockCreativeFactory, mockHandler);
+        CreativeFactory.CreativeFactoryCreativeResolutionListener resolutionListener =
+                new CreativeFactory.CreativeFactoryCreativeResolutionListener(mockCreativeFactory);
+
+        resolutionListener.creativeReady(mock(AbstractCreative.class));
+        resolutionListener.creativeFailed(new AdException(AdException.INTERNAL_ERROR, "player"));
+
+        verify(mockHandler, times(2)).removeCallbacksAndMessages(null);
     }
 
     @Test
@@ -288,6 +337,7 @@ public class CreativeFactoryTest {
 
         verify(mockTrackingManager).fireEventTrackingURLs(errorUrlsWithCode(304));
         verifyNoMoreInteractions(mockTrackingManager);
+        verify(mockListener, times(1)).onFailure(any(AdException.class));
     }
 
     @Test
