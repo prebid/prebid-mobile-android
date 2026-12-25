@@ -19,28 +19,51 @@ package org.prebid.mobile;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotSame;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
 import org.prebid.mobile.api.data.AdFormat;
 import org.prebid.mobile.api.data.AdUnitFormat;
+import org.prebid.mobile.api.data.BidInfo;
+import org.prebid.mobile.api.original.OnFetchDemandResult;
 import org.prebid.mobile.configuration.AdUnitConfiguration;
 import org.prebid.mobile.reflection.AdUnitReflection;
+import org.prebid.mobile.reflection.Reflection;
+import org.prebid.mobile.reflection.sdk.PrebidMobileReflection;
 import org.prebid.mobile.rendering.bidding.loader.BidLoader;
 import org.prebid.mobile.rendering.models.AdPosition;
+import org.prebid.mobile.rendering.networking.BaseNetworkTask;
+import org.prebid.mobile.rendering.networking.ResponseHandler;
+import org.prebid.mobile.rendering.sdk.PrebidContextHolder;
+import org.prebid.mobile.rendering.utils.helpers.RefreshTimerTask;
+import org.prebid.mobile.test.utils.ResourceUtils;
+import org.prebid.mobile.test.utils.WhiteBox;
 import org.prebid.mobile.testutils.BaseSetup;
 import org.robolectric.RobolectricTestRunner;
+import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
+import org.robolectric.shadows.ShadowLooper;
 
 import java.util.Arrays;
 import java.util.EnumSet;
+import java.util.HashMap;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = BaseSetup.testSDK)
@@ -64,10 +87,155 @@ public class AdUnitSuccessorTest {
         AdUnitReflection.setBidLoader(adUnit, mockBidLoader);
 
         adUnit.resumeAutoRefresh();
-        verify(mockBidLoader).setupRefreshTimer();
+        verify(mockBidLoader).resumeRefresh();
 
         adUnit.stopAutoRefresh();
-        verify(mockBidLoader).cancelRefresh();
+        verify(mockBidLoader).stopRefresh();
+    }
+
+    @Test
+    public void testFetchDemandAgainStopsRefreshOfThePreviousLoader() {
+        withFetchDemandPreconditions(() -> {
+            AdUnit adUnit = new BannerAdUnit(testConfigId, width, height);
+            adUnit.setAutoRefreshInterval(30);
+            AdUnitReflection.setBidLoader(adUnit, mockBidLoader);
+            when(mockBidLoader.isLoading()).thenReturn(true);
+
+            adUnit.fetchDemand(bidInfo -> {});
+
+            assertNotSame("fetchDemand() must replace the loader", mockBidLoader, AdUnitReflection.getBidLoader(adUnit));
+            // Only the latest fetch may drive auto refresh. The previous loader keeps a response
+            // that is still in flight, so it is not destroyed, but it must not refresh again.
+            verify(mockBidLoader).stopRefresh();
+            verify(mockBidLoader, never()).destroy();
+        });
+    }
+
+    @Test
+    public void testFetchDemandAgainDestroysThePreviousLoaderWithNothingInFlight() {
+        withFetchDemandPreconditions(() -> {
+            AdUnit adUnit = new BannerAdUnit(testConfigId, width, height);
+            adUnit.setAutoRefreshInterval(30);
+            AdUnitReflection.setBidLoader(adUnit, mockBidLoader);
+            when(mockBidLoader.isLoading()).thenReturn(false);
+
+            adUnit.fetchDemand(bidInfo -> {});
+
+            // It has no response to deliver, so the ad unit doesn't keep it.
+            verify(mockBidLoader).destroy();
+        });
+    }
+
+    @Test
+    public void testDestroyCancelsTheRequestOfAnEarlierFetchStillInFlight() {
+        withFetchDemandPreconditions(() -> {
+            AdUnit adUnit = new BannerAdUnit(testConfigId, width, height);
+            OnFetchDemandResult firstListener = mock(OnFetchDemandResult.class);
+            adUnit.fetchDemand(firstListener);
+            BidLoader firstBidLoader = AdUnitReflection.getBidLoader(adUnit);
+            startRequest(firstBidLoader);
+
+            adUnit.fetchDemand(bidInfo -> {});
+            adUnit.destroy();
+            deliverResponse(firstBidLoader);
+
+            // Only the result of the first load, which the uninitialized SDK ended at once
+            verify(firstListener, times(1)).onComplete(any());
+        });
+    }
+
+    @Test
+    public void testResponseOfAnEarlierFetchStillInFlightGoesToItsOwnAdObject() {
+        withFetchDemandPreconditions(() -> {
+            AdUnit adUnit = new BannerAdUnit(testConfigId, width, height);
+            HashMap<String, String> firstAdObject = new HashMap<>();
+            HashMap<String, String> secondAdObject = new HashMap<>();
+            OnCompleteListener firstListener = mock(OnCompleteListener.class);
+            adUnit.fetchDemand(firstAdObject, firstListener);
+            BidLoader firstBidLoader = AdUnitReflection.getBidLoader(adUnit);
+            startRequest(firstBidLoader);
+
+            adUnit.fetchDemand(secondAdObject, resultCode -> {});
+            deliverResponse(firstBidLoader);
+
+            verify(firstListener).onComplete(ResultCode.SUCCESS);
+            assertEquals("value3", firstAdObject.get("hb_cache_id"));
+            assertTrue("The earlier bid must not reach the newer ad object", secondAdObject.isEmpty());
+        });
+    }
+
+    @Test
+    public void testFetchDemandTwiceThenDestroyLeavesNoRefreshRunning() {
+        withFetchDemandPreconditions(() -> {
+            AdUnit adUnit = new BannerAdUnit(testConfigId, width, height);
+            adUnit.setAutoRefreshInterval(30);
+            OnFetchDemandResult firstListener = mock(OnFetchDemandResult.class);
+            OnFetchDemandResult secondListener = mock(OnFetchDemandResult.class);
+
+            // Real loaders: with the SDK uninitialized each load fails at once and, like any
+            // finished load, schedules the next refresh, so the timers run without a network.
+            adUnit.fetchDemand(firstListener);
+            adUnit.fetchDemand(secondListener);
+            adUnit.destroy();
+            ShadowLooper.idleMainLooper(3 * 30, TimeUnit.SECONDS);
+
+            // Each listener heard only its own fetch: no loader refreshed after destroy().
+            verify(firstListener, times(1)).onComplete(any());
+            verify(secondListener, times(1)).onComplete(any());
+        });
+    }
+
+    @Test
+    public void testStopAutoRefreshDuringRequestIsNotUndoneByTheResponse() {
+        withFetchDemandPreconditions(() -> {
+            AdUnit adUnit = new BannerAdUnit(testConfigId, width, height);
+            adUnit.setAutoRefreshInterval(30);
+            OnFetchDemandResult listener = mock(OnFetchDemandResult.class);
+            adUnit.fetchDemand(listener);
+            BidLoader bidLoader = AdUnitReflection.getBidLoader(adUnit);
+            RefreshTimerTask mockTimerTask = mock(RefreshTimerTask.class);
+            WhiteBox.setInternalState(bidLoader, "refreshTimerTask", mockTimerTask);
+            startRequest(bidLoader);
+
+            // The app stops refresh while the bid request is still in flight
+            adUnit.stopAutoRefresh();
+            deliverResponse(bidLoader);
+
+            ArgumentCaptor<BidInfo> bidInfo = ArgumentCaptor.forClass(BidInfo.class);
+            verify(listener, times(2)).onComplete(bidInfo.capture());
+            assertEquals("The response still reaches the app", ResultCode.SUCCESS, bidInfo.getValue().getResultCode());
+            verify(mockTimerTask, never()).scheduleRefreshTask(anyInt());
+        });
+    }
+
+    // The uninitialized SDK ends each load at once. Puts a bid request in flight again, or the
+    // loader drops a response delivered afterwards.
+    private static void startRequest(BidLoader bidLoader) {
+        WhiteBox.setInternalState(bidLoader, "currentlyLoading", new AtomicBoolean(true));
+    }
+
+    private static void deliverResponse(BidLoader bidLoader) {
+        BaseNetworkTask.GetUrlResult result = new BaseNetworkTask.GetUrlResult();
+        result.responseString = ResourceUtils.convertResourceToString("BidResponseTest/keywords_all_with_cache_id.json");
+        ResponseHandler responseHandler = Reflection.getFieldOf(bidLoader, "responseHandler");
+        responseHandler.onResponse(result);
+    }
+
+    // Satisfies the checks at the start of fetchDemand(). The SDK stays uninitialized, so the
+    // loader that fetchDemand() creates never sends a real request.
+    private void withFetchDemandPreconditions(Runnable body) {
+        Host previousHost = PrebidMobile.getPrebidServerHost();
+        PrebidMobileReflection.setFlagsThatSdkIsNotInitialized();
+        PrebidMobileReflection.setHost("https://prebid.test/openrtb2/auction");
+        PrebidMobile.setPrebidServerAccountId("id");
+        PrebidContextHolder.setContext(RuntimeEnvironment.getApplication());
+        try {
+            body.run();
+        } finally {
+            Reflection.setStaticVariableTo(PrebidMobile.class, "host", previousHost);
+            PrebidMobile.setPrebidServerAccountId(null);
+            PrebidContextHolder.clearContext();
+        }
     }
 
     @Test
