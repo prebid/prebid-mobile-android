@@ -17,6 +17,8 @@ import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.prebid.mobile.reflection.Reflection;
+import org.prebid.mobile.rendering.video.vast.AdVerifications;
+import org.prebid.mobile.rendering.video.vast.Verification;
 import org.prebid.mobile.test.utils.ResourceUtils;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.Shadows;
@@ -149,6 +151,71 @@ public class PrebidNativeAdTest {
         assertNull(PrebidNativeAd.parseImpressionTrackers(new JSONObject("{}"), null));
         assertNull(PrebidNativeAd.parseImpressionTrackers(new JSONObject(
                 "{\"eventtrackers\":[{\"event\":1,\"method\":2,\"url\":\"https://t.example/trk.js\"}]}"), null));
+    }
+
+    @Test
+    public void parseOmVerifications_readsUrlVendorAndParameters() {
+        PrebidNativeAd nativeAd = PrebidNativeAdTestHelper.nativeAdFromFile("PrebidNativeAdTest/Full.json");
+
+        NativeOmSession session = Reflection.getFieldOf(nativeAd, "omSession");
+        AdVerifications adVerifications = Reflection.getFieldOf(session, "adVerifications");
+
+        assertEquals(1, adVerifications.getVerifications().size());
+        assertVerification(
+                adVerifications.getVerifications().get(0),
+                "https://s3-us-west-2.amazonaws.com/omsdk-files/compliance-js/omid-validation-verification-script-v1.js",
+                "iabtechlab.com-omid",
+                "iabtechlab-Openx"
+        );
+    }
+
+    @Test
+    public void parseOmVerifications_keepsEveryScriptWithOrWithoutExt() throws Exception {
+        JSONObject nativeObj = new JSONObject("{\"eventtrackers\":["
+                + "{\"event\":555,\"method\":2,\"url\":\"https://v.example/1.js\",\"ext\":{\"vendorKey\":\"one.com-omid\",\"verification_parameters\":\"p=1\"}},"
+                + "{\"event\":1,\"method\":1,\"url\":\"https://t.example/imp\"},"
+                + "{\"event\":555,\"method\":2,\"url\":\"https://v.example/2.js\"},"
+                + "{\"event\":555,\"method\":2,\"url\":\"https://v.example/3.js\",\"ext\":{\"vendorKey\":null,\"verification_parameters\":\"\"}},"
+                + "{\"event\":555,\"method\":2,\"url\":\"https://v.example/4.js\",\"ext\":{\"vendorKey\":\"four.com-omid\"}}"
+                + "]}");
+
+        List<Verification> verifications = PrebidNativeAd.parseOmVerifications(nativeObj, null).getVerifications();
+
+        assertEquals(4, verifications.size());
+        assertVerification(verifications.get(0), "https://v.example/1.js", "one.com-omid", "p=1");
+        assertVerification(verifications.get(1), "https://v.example/2.js", null, null);
+        assertVerification(verifications.get(2), "https://v.example/3.js", null, null);
+        assertVerification(verifications.get(3), "https://v.example/4.js", "four.com-omid", null);
+    }
+
+    @Test
+    public void parseOmVerifications_ignoresOtherTrackers() throws Exception {
+        assertNull(PrebidNativeAd.parseOmVerifications(new JSONObject("{}"), null));
+        assertNull(PrebidNativeAd.parseOmVerifications(new JSONObject("{\"eventtrackers\":["
+                + "{\"event\":1,\"method\":2,\"url\":\"https://t.example/trk.js\"},"
+                + "{\"event\":555,\"method\":1,\"url\":\"https://t.example/custom\"},"
+                + "{\"event\":555,\"url\":\"https://t.example/no-method\"},"
+                + "{\"method\":2,\"url\":\"https://t.example/no-event.js\"},"
+                + "{\"event\":555,\"method\":2},"
+                + "{\"event\":555,\"method\":2,\"url\":\"\"}"
+                + "],\"jstracker\":\"<script src='https://t.example/legacy.js'></script>\"}"), null));
+    }
+
+    @Test
+    public void parseOmVerifications_resolvesPriceMacros() throws Exception {
+        JSONObject nativeObj = new JSONObject("{\"eventtrackers\":[{\"event\":555,\"method\":2,"
+                + "\"url\":\"https://v.example/omid.js?p=${AUCTION_PRICE}\","
+                + "\"ext\":{\"vendorKey\":\"one.com-omid\",\"verification_parameters\":\"p=${AUCTION_PRICE}\"}}]}");
+
+        List<Verification> verifications = PrebidNativeAd.parseOmVerifications(nativeObj, "1.25").getVerifications();
+
+        assertVerification(verifications.get(0), "https://v.example/omid.js?p=1.25", "one.com-omid", "p=1.25");
+    }
+
+    private static void assertVerification(Verification verification, String url, String vendor, String parameters) {
+        assertEquals(url, verification.getJsResource());
+        assertEquals(vendor, verification.getVendor());
+        assertEquals(parameters, verification.getVerificationParameters());
     }
 
     @Test

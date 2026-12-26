@@ -474,6 +474,8 @@ public class BasicParameterBuilder extends ParameterBuilder {
     private void setNativeImpValues(Imp imp) {
         if (adConfiguration.getNativeConfiguration() != null) {
             imp.getNative().setRequestFrom(adConfiguration.getNativeConfiguration());
+            // PrebidNativeAd runs the OM verification scripts of the ad.
+            imp.getNative().api = new int[]{API_OPEN_MEASUREMENT};
         }
     }
 

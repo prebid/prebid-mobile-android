@@ -59,7 +59,7 @@ import java.util.List;
 
 /**
  * OmAdSessionManager is an implementation of Open Measurement used to track
- * web and native video ad events.
+ * web, native video and native display ad events.
  */
 public class OmAdSessionManager {
 
@@ -74,7 +74,7 @@ public class OmAdSessionManager {
 
     private Partner partner;
     private AdSession adSession;
-    // Set when a video ad carries no verification scripts: measurement is skipped on purpose.
+    // Set when an ad carries no verification scripts: measurement is skipped on purpose.
     private boolean measurementSkipped;
 
     private OmAdSessionManager(JSLibraryManager instance) {
@@ -149,6 +149,36 @@ public class OmAdSessionManager {
         initAdSession(adSessionConfiguration, adSessionContext);
         initAdEvents();
         initMediaAdEvents();
+    }
+
+    /**
+     * Initializes a native display AdSession: for an ad that the app draws with its own views.
+     * <p>
+     * The impression type is {@link ImpressionType#VIEWABLE}, so {@link #registerImpression()} must be called
+     * once at least 50% of the ad has been visible for one second, which is what OM SDK defines as viewable
+     * for display ads. There is no media, so there is no media events owner.
+     *
+     * @param adVerifications verification scripts of the ad.
+     * @return true if there is a session to start. False if the ad has no usable script or the session can't
+     * be created.
+     */
+    public boolean initNativeDisplayAdSession(@Nullable AdVerifications adVerifications, @Nullable String contentUrl) {
+        List<VerificationScriptResource> verificationScriptResources = createVerificationScriptResources(adVerifications);
+        if (verificationScriptResources == null || verificationScriptResources.isEmpty()) {
+            LogUtil.debug(TAG, "No usable verification scripts in the native ad. Skipping Open Measurement session.");
+            measurementSkipped = true;
+            return false;
+        }
+        measurementSkipped = false;
+
+        AdSessionConfiguration adSessionConfiguration = createAdSessionConfiguration(CreativeType.NATIVE_DISPLAY,
+                                                                                     ImpressionType.VIEWABLE,
+                                                                                     Owner.NATIVE,
+                                                                                     Owner.NONE);
+        AdSessionContext adSessionContext = createAdSessionContext(verificationScriptResources, contentUrl);
+        initAdSession(adSessionConfiguration, adSessionContext);
+        initAdEvents();
+        return adSession != null && adEvents != null;
     }
 
     /**
@@ -435,7 +465,10 @@ public class OmAdSessionManager {
         }
     }
 
-    private static boolean isActive() {
+    /**
+     * @return true if OM SDK is activated. Otherwise, {@link #createNewInstance} logs an error and returns null.
+     */
+    public static boolean isActive() {
         try {
             return Omid.isActive();
         }

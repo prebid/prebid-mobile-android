@@ -20,8 +20,11 @@ import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
+import android.os.Handler;
+import android.os.Looper;
 import android.text.TextUtils;
 import android.view.View;
+import androidx.annotation.MainThread;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import org.json.JSONArray;
@@ -31,6 +34,8 @@ import org.prebid.mobile.rendering.bidding.events.EventsNotifier;
 import org.prebid.mobile.rendering.models.internal.MacrosModel;
 import org.prebid.mobile.rendering.utils.helpers.ExternalViewerUtils;
 import org.prebid.mobile.rendering.utils.helpers.MacrosResolutionHelper;
+import org.prebid.mobile.rendering.video.vast.AdVerifications;
+import org.prebid.mobile.rendering.video.vast.Verification;
 
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
@@ -47,6 +52,9 @@ public class PrebidNativeAd {
     private static final int EVENT_IMPRESSION = 1;
     private static final int EVENT_VIEWABLE_MRC50 = 2;
     private static final int METHOD_IMAGE = 1;
+    private static final int METHOD_JS = 2;
+    // Custom event for a verification script to run in OM SDK, from the IAB guidance "OpenRTB support for OMSDK".
+    private static final int EVENT_OMID = 555;
 
     private static final String TAG = "PrebidNativeAd";
 
@@ -70,6 +78,9 @@ public class PrebidNativeAd {
     private String impEvent;
     @Nullable
     private String privacyUrl;
+    // Null if the ad has no verification scripts. Used only on the main thread.
+    @Nullable
+    private NativeOmSession omSession;
 
 
     private static String resolveNativePrice(String url, String price, Map<String, MacrosModel> priceMacros) {
@@ -165,6 +176,11 @@ public class PrebidNativeAd {
 
                 ad.imp_trackers = parseImpressionTrackers(nativeObj, price);
 
+                AdVerifications adVerifications = parseOmVerifications(nativeObj, price);
+                if (adVerifications != null) {
+                    ad.omSession = new NativeOmSession(adVerifications);
+                }
+
                 if (nativeObj.has("privacy")) {
                     String url = nativeObj.getString("privacy");
                     ad.setPrivacyUrl(url);
@@ -187,7 +203,9 @@ public class PrebidNativeAd {
      * Not fired: JavaScript trackers (method 2), which need a page to run in and would only
      * be downloaded, never executed, if requested as a pixel; and events this SDK does not
      * measure (100% viewable, video, custom), which would otherwise be reported as met at
-     * 50% visibility. A missing event or method is treated as an impression pixel, as before.
+     * 50% visibility. OM verification scripts are not pixels either: see
+     * {@link #parseOmVerifications}. A missing event or method is treated as an impression
+     * pixel, as before.
      * The same URL sent in both {@code imptrackers} and {@code eventtrackers}, as Native 1.2
      * recommends during migration, is fired once.
      *
@@ -208,7 +226,7 @@ public class PrebidNativeAd {
                 String url = tracker.optString("url", "");
                 int event = tracker.optInt("event", EVENT_IMPRESSION);
                 int method = tracker.optInt("method", METHOD_IMAGE);
-                if (url.isEmpty()) {
+                if (url.isEmpty() || isOmTracker(tracker)) {
                     continue;
                 }
                 if (method != METHOD_IMAGE || (event != EVENT_IMPRESSION && event != EVENT_VIEWABLE_MRC50)) {
@@ -230,6 +248,55 @@ public class PrebidNativeAd {
         }
 
         return urls.isEmpty() ? null : new ArrayList<>(urls);
+    }
+
+    private static boolean isOmTracker(@NonNull JSONObject tracker) {
+        return tracker.optInt("event") == EVENT_OMID && tracker.optInt("method") == METHOD_JS;
+    }
+
+    /**
+     * Verification scripts for OM SDK: JavaScript event trackers (method 2) with the custom event 555. The
+     * vendor key and the verification parameters are optional and come from {@code ext.vendorKey} and
+     * {@code ext.verification_parameters}. Other JavaScript trackers are not verification scripts.
+     *
+     * @return the scripts, or null if there are none.
+     */
+    @Nullable
+    static AdVerifications parseOmVerifications(@NonNull JSONObject nativeObj, @Nullable String price) {
+        JSONArray eventTrackers = nativeObj.optJSONArray("eventtrackers");
+        if (eventTrackers == null) {
+            return null;
+        }
+
+        Map<String, MacrosModel> priceMacros = price == null ? null : MacrosResolutionHelper.auctionPriceMacros(price);
+        ArrayList<Verification> verifications = new ArrayList<>();
+        for (int i = 0; i < eventTrackers.length(); i++) {
+            JSONObject tracker = eventTrackers.optJSONObject(i);
+            if (tracker == null || !isOmTracker(tracker)) {
+                continue;
+            }
+            String url = optNonEmptyString(tracker, "url");
+            if (url == null) {
+                LogUtil.debug(TAG, "Skipping OM event tracker without url");
+                continue;
+            }
+            JSONObject ext = tracker.optJSONObject("ext");
+            String vendorKey = ext == null ? null : optNonEmptyString(ext, "vendorKey");
+            String parameters = ext == null ? null : optNonEmptyString(ext, "verification_parameters");
+            verifications.add(new Verification(
+                    vendorKey,
+                    resolveNativePrice(url, price, priceMacros),
+                    parameters == null ? null : resolveNativePrice(parameters, price, priceMacros)
+            ));
+        }
+        return verifications.isEmpty() ? null : new AdVerifications(verifications);
+    }
+
+    @Nullable
+    private static String optNonEmptyString(@NonNull JSONObject object, @NonNull String key) {
+        // optString() returns "null" for a JSON null.
+        String value = object.isNull(key) ? "" : object.optString(key);
+        return value.isEmpty() ? null : value;
     }
 
     private static void parseEvents(
@@ -366,6 +433,10 @@ public class PrebidNativeAd {
 
     /**
      * This API is used to register the view for Ad Events (#onAdClicked(), #onAdImpression, #onAdExpired).
+     * <p>
+     * If the ad has Open Measurement verification scripts, they start measuring the container here, and stop
+     * when the container is registered for another ad, when its Activity is destroyed, or when it is garbage
+     * collected.
      *
      * @param container      the native ad container used to track impression
      * @param clickableViews list of views that should handle click
@@ -380,6 +451,14 @@ public class PrebidNativeAd {
         }
         if (!expired && container != null) {
             this.listener = listener;
+
+            // Goes before the visibility checks start. It creates a WebView, which blocks the main thread, and the
+            // checks that wait for the thread then run all at once, so they would count time that hasn't passed.
+            boolean isMainThread = Looper.myLooper() == Looper.getMainLooper();
+            if (isMainThread) {
+                registerOmSession(container);
+            }
+
             visibilityDetector = VisibilityDetector.create(container);
             if (visibilityDetector == null) {
                 return false;
@@ -388,6 +467,16 @@ public class PrebidNativeAd {
             createImpressionTrackers(container);
 
             registeredView = new WeakReference<>(container);
+
+            VisibilityDetector detector = visibilityDetector;
+            if (isMainThread) {
+                watchOmImpression(detector);
+            } else {
+                new Handler(Looper.getMainLooper()).post(() -> {
+                    registerOmSession(container);
+                    watchOmImpression(detector);
+                });
+            }
 
             container.setOnClickListener(v -> handleClick(v, listener));
 
@@ -423,6 +512,21 @@ public class PrebidNativeAd {
                 }
             });
             impressionTrackers.add(impressionTracker);
+        }
+    }
+
+    @MainThread
+    private void registerOmSession(View container) {
+        NativeOmSession.endPreviousSessionOf(container, omSession);
+        if (omSession != null) {
+            omSession.register(container);
+        }
+    }
+
+    @MainThread
+    private void watchOmImpression(VisibilityDetector detector) {
+        if (omSession != null) {
+            omSession.watchImpression(detector);
         }
     }
 
@@ -505,6 +609,9 @@ public class PrebidNativeAd {
                 ad.listener.onAdExpired();
             }
             ad.expired = true;
+            if (ad.omSession != null) {
+                ad.omSession.finish();
+            }
             if (ad.visibilityDetector != null) {
                 ad.visibilityDetector.destroy();
                 ad.visibilityDetector = null;

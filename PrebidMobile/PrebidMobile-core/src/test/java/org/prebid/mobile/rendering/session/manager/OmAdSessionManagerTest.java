@@ -261,6 +261,36 @@ public class OmAdSessionManagerTest {
 
     // endregion
 
+    // region initNativeDisplayAdSession
+
+    @Test
+    public void initNativeDisplayAdSession_withoutUsableScripts_skipsMeasurementWithDebugLog() throws Exception {
+        assertFalse(omAdSessionManager.initNativeDisplayAdSession(null, null));
+        assertFalse(omAdSessionManager.initNativeDisplayAdSession(new AdVerifications(new ArrayList<>()), null));
+
+        assertTrue(isMeasurementSkipped());
+        assertNull(WhiteBox.getInternalState(omAdSessionManager, "adSession"));
+        assertEquals(2, countLogs(LogUtil.DEBUG, "No usable verification scripts in the native ad"));
+        assertNoErrors();
+    }
+
+    @Test
+    public void initNativeDisplayAdSession_onlyMalformedUrls_skipsMeasurement() throws Exception {
+        AdVerifications adVerifications = new AdVerifications(new ArrayList<>(Arrays.asList(
+            new Verification("broken.com-omid", "not a url", "p=1"),
+            new Verification("missing.com-omid", null, "p=2")
+        )));
+
+        assertFalse(omAdSessionManager.initNativeDisplayAdSession(adVerifications, null));
+
+        assertTrue(isMeasurementSkipped());
+        assertEquals(2, countLogs(LogUtil.ERROR, "Skipping OM verification script"));
+    }
+
+    // Sessions with usable scripts are tested with the real OM SDK in NativeOmSessionTest.
+
+    // endregion
+
     // region videoAdStarted
 
     @Test

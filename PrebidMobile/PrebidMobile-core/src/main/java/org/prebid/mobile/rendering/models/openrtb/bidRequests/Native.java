@@ -1,5 +1,7 @@
 package org.prebid.mobile.rendering.models.openrtb.bidRequests;
 
+import androidx.annotation.Nullable;
+
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -16,14 +18,26 @@ public class Native extends BaseBid {
     private JSONObject request;
     private Ext ext;
 
+    /**
+     * API frameworks supported for the ad (OpenRTB 2.x, List 5.6).
+     */
+    @Nullable
+    public int[] api;
+
     // Won't be implemented in 1.1
-    private int[] api;
     private int[] battr;
 
     public JSONObject getJsonObject() throws JSONException {
         JSONObject jsonObject = new JSONObject();
         jsonObject.put("request", request.toString());
         jsonObject.put("ver", PrebidMobile.NATIVE_VERSION);
+        if (api != null) {
+            JSONArray apiArray = new JSONArray();
+            for (int framework : api) {
+                apiArray.put(framework);
+            }
+            jsonObject.put("api", apiArray);
+        }
         jsonObject.putOpt("ext", ext != null ? ext.getJsonObject() : null);
         return jsonObject;
     }
