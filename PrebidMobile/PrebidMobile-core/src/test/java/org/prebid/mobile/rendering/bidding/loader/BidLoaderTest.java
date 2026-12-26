@@ -312,6 +312,21 @@ public class BidLoaderTest {
     }
 
     @Test
+    public void whenLoadAfterStopRefreshDuringRequest_ResponseSchedulesRefresh() throws Exception {
+        PrebidMobileReflection.setFlagsThatSdkIsInitialized();
+        ResponseHandler responseHandler = Reflection.getFieldOf(bidLoader, "responseHandler");
+        bidLoader.load();
+
+        bidLoader.stopRefresh();
+        bidLoader.load();
+        responseHandler.onResponse(successfulResponse());
+
+        verify(mockRequester, times(1)).startAdRequest();
+        verify(bidRequesterListener).onFetchCompleted(any());
+        verify(mockTimerTask).scheduleRefreshTask(60000);
+    }
+
+    @Test
     public void responseHandler_callEventHandlerOnSuccess() throws JSONException {
         AdUnitConfiguration config = new AdUnitConfiguration();
         BidLoader bidLoader = new BidLoader(null, null);

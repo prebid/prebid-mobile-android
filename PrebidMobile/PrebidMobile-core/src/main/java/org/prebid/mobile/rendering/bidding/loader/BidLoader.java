@@ -179,16 +179,17 @@ public class BidLoader {
             return;
         }
 
+        // The refresh timer never calls load() while refresh is stopped, so this is a load
+        // requested by the app. As before, it re-enables auto refresh, also when a request is
+        // already in flight: that request's response then schedules the next refresh.
+        isRefreshStopped = false;
+
         // If currentlyLoading == false, set it to true and return true; else return false
         // If compareAndSet returns false, it means currentlyLoading was already true and therefore we should skip loading
         if (!currentlyLoading.compareAndSet(false, true)) {
             LogUtil.error(TAG, "Previous load is in progress. Load() ignored.");
             return;
         }
-
-        // The refresh timer never calls load() while refresh is stopped, so this is a load
-        // requested by the app. As before, it re-enables auto refresh.
-        isRefreshStopped = false;
 
         if (!PrebidMobile.isSdkInitialized()) {
             String reason = InitializationNotifier.isInitializationInProgress()

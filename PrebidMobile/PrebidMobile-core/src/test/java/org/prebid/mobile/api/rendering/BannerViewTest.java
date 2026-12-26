@@ -158,6 +158,18 @@ public class BannerViewTest {
     }
 
     @Test
+    public void loadAdAfterStopRefreshWithPrimaryAdServerRequestInProgress_ResumeRefreshOnceWithoutLoading() {
+        changePrimaryAdServerRequestStatus(true);
+        bannerView.stopRefresh();
+
+        bannerView.loadAd();
+        bannerView.loadAd();
+
+        verify(mockBidLoader, times(1)).resumeRefresh();
+        verify(mockBidLoader, never()).load();
+    }
+
+    @Test
     public void loadAd_bidResponseIsReset() {
         bannerView.loadAd();
 
