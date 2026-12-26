@@ -354,6 +354,12 @@ public class BannerView extends FrameLayout {
 
         if (isPrimaryAdServerRequestInProgress) {
             LogUtil.debug(TAG, "loadAd: Skipped. Loading is in progress.");
+            // This load armed the refresh timer when its bids arrived, and the stop cancelled it.
+            // Nothing else arms it again before the next load.
+            if (isRefreshStopped) {
+                isRefreshStopped = false;
+                bidLoader.resumeRefresh();
+            }
             return;
         }
 
@@ -368,7 +374,7 @@ public class BannerView extends FrameLayout {
     public void stopRefresh() {
         isRefreshStopped = true;
         if (bidLoader != null) {
-            bidLoader.cancelRefresh();
+            bidLoader.stopRefresh();
         }
     }
 

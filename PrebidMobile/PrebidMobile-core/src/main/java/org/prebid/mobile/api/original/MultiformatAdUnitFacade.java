@@ -49,6 +49,7 @@ class MultiformatAdUnitFacade extends AdUnit {
 
     @Override
     protected BidRequesterListener createBidListener(OnCompleteListener originalListener) {
+        Object adObject = this.adObject;
         return new BidRequesterListener() {
             @Override
             public void onFetchCompleted(BidResponse response) {
