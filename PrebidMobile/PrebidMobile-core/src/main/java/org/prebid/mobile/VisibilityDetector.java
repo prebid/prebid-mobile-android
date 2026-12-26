@@ -23,17 +23,20 @@ import android.view.View;
 
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
-import java.util.concurrent.Executors;
-import java.util.concurrent.ScheduledExecutorService;
-import java.util.concurrent.TimeUnit;
 
+/**
+ * Checks every {@link #VISIBILITY_THROTTLE_MILLIS} on the main thread whether at least half of the view is on
+ * the screen, and tells the result to the listeners. The listeners count the checks to measure how long the view
+ * is visible, so the checks must never run closer together than that. Each check schedules the next one, so they
+ * can't pile up while the view is detached or the main thread is busy.
+ */
 class VisibilityDetector {
     static final long VISIBILITY_THROTTLE_MILLIS = 250;
     private boolean scheduled = false;
     private WeakReference<View> viewReference;
     private ArrayList<VisibilityListener> listeners;
     private Runnable visibilityCheck;
-    private ScheduledExecutorService tasker;
+    private final Handler handler = new Handler(Looper.getMainLooper());
     private static final String TAG = "VisibilityDetector";
     private final int MIN_PERCENTAGE_VIEWED = 50;
 
@@ -69,43 +72,34 @@ class VisibilityDetector {
         this.visibilityCheck = new Runnable() {
             @Override
             public void run() {
-                if (listeners != null) {
-                    // copy listeners to a new array to avoid concurrentmodificationexception
-                    ArrayList<VisibilityListener> tempList = new ArrayList<VisibilityListener>();
-                    for (VisibilityListener listener : listeners) {
-                        tempList.add(listener);
-                    }
-                    if (isVisible()) {
-                        for (VisibilityListener listener : tempList) {
-                            listener.onVisibilityChanged(true);
-                        }
-                    } else {
-                        for (VisibilityListener listener : tempList) {
-                            listener.onVisibilityChanged(false);
-                        }
-                    }
+                ArrayList<VisibilityListener> currentListeners = listeners;
+                if (currentListeners == null) {
+                    return;
+                }
+                // When the view is garbage collected, this check is the last one.
+                if (viewReference.get() != null) {
+                    // Not View.postDelayed(): a detached view keeps its runnables until it is attached.
+                    handler.postDelayed(this, VISIBILITY_THROTTLE_MILLIS);
+                }
+                // copy listeners to a new array to avoid concurrentmodificationexception
+                ArrayList<VisibilityListener> tempList = new ArrayList<VisibilityListener>(currentListeners);
+                boolean visible = isVisible();
+                for (VisibilityListener listener : tempList) {
+                    listener.onVisibilityChanged(visible);
                 }
             }
         };
-        tasker = Executors.newSingleThreadScheduledExecutor();
-        tasker.scheduleAtFixedRate(() -> {
-            View view = viewReference.get();
-            if (view == null) {
-                // Run last visibility check
-                new Handler(Looper.getMainLooper()).post(visibilityCheck);
-
-                tasker.shutdownNow();
-                return;
-            }
-
-            view.post(visibilityCheck);
-
-        }, 0, VISIBILITY_THROTTLE_MILLIS, TimeUnit.MILLISECONDS);
+        handler.post(visibilityCheck);
     }
 
     boolean isVisible() {
         View view = viewReference.get();
         if (view == null || view.getVisibility() != View.VISIBLE || view.getParent() == null) {
+            return false;
+        }
+
+        // A view in a detached parent, such as a list row, may still have a visible rect.
+        if (!view.isAttachedToWindow()) {
             return false;
         }
 
@@ -126,14 +120,8 @@ class VisibilityDetector {
     }
 
     void destroy() {
-        if (tasker != null && !tasker.isTerminated()) {
-            tasker.shutdownNow();
-        }
-        View view = viewReference.get();
-        if (view != null) {
-            view.removeCallbacks(visibilityCheck);
-        }
         listeners = null;
+        handler.removeCallbacks(visibilityCheck);
     }
 
     interface VisibilityListener {
