@@ -461,6 +461,38 @@ public class VideoViewTest {
         assertEquals(PLAYING, WhiteBox.getInternalState(videoView, "videoViewState"));
     }
 
+    // The video plays from the moment it is displayed on load, so it can be paused before the view is first
+    // reported visible.
+    @Test
+    public void loadedAd_DisplayedOnLoad_PausedBeforeVisible_StaysPaused() throws Exception {
+        VideoCreative mockCreative = mock(VideoCreative.class);
+        VideoView videoView = createVideoViewWithLoadedCreative(mockCreative);
+        assertTrue(videoView.isVideoPlaybackInProgress());
+
+        videoView.pause();
+        becomeVisible(videoView);
+
+        verify(mockCreative).pause();
+        verify(mockCreative, never()).resume();
+        verify(mockCreative).display();
+        assertEquals(PAUSED_BY_USER, WhiteBox.getInternalState(videoView, "videoViewState"));
+    }
+
+    @Test
+    public void loadedAd_DisplayedOnLoad_OffScreen_PausedUntilVisible() throws Exception {
+        VideoCreative mockCreative = mock(VideoCreative.class);
+        VideoView videoView = createVideoViewWithLoadedCreative(mockCreative);
+
+        changeVisibility(videoView, INVISIBLE_RESULT);
+        verify(mockCreative).pause();
+        assertEquals(PAUSED_AUTO, WhiteBox.getInternalState(videoView, "videoViewState"));
+
+        becomeVisible(videoView);
+        verify(mockCreative).resume();
+        verify(mockCreative).display();
+        assertEquals(PLAYING, WhiteBox.getInternalState(videoView, "videoViewState"));
+    }
+
     @Test
     public void watchAgain_BecomesVisible_DisplayedAgain() throws Exception {
         VideoCreative mockCreative = mock(VideoCreative.class);
@@ -625,9 +657,13 @@ public class VideoViewTest {
     }
 
     private void becomeVisible(VideoView videoView) {
+        changeVisibility(videoView, VISIBLE_RESULT);
+    }
+
+    private void changeVisibility(VideoView videoView, VisibilityTrackerResult result) {
         CreativeVisibilityTracker.VisibilityTrackerListener visibilityTrackerListener =
             WhiteBox.getInternalState(videoView, "visibilityTrackerListener");
-        visibilityTrackerListener.onVisibilityChanged(VISIBLE_RESULT);
+        visibilityTrackerListener.onVisibilityChanged(result);
     }
 
     private void changeVideoViewState(VideoView.State state) {
