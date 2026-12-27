@@ -47,10 +47,11 @@ import java.lang.ref.WeakReference;
  * <li>the view leaves the window because its Activity is finishing or destroyed;</li>
  * <li>the view is registered for another ad;</li>
  * <li>the view is garbage collected, which covers a view the app removed or replaced;</li>
- * <li>the ad expires.</li>
+ * <li>the ad expires, which it does only after its view is garbage collected.</li>
  * </ul>
- * A view that only leaves the window keeps its session, because a list detaches the rows that scroll out of
- * the screen and may attach them again, and OM SDK can't resume a finished session.
+ * A view that only leaves the window keeps its session for as long as the app keeps the view in memory, because
+ * a list detaches the rows that scroll out of the screen and may attach them again, and OM SDK can't resume a
+ * finished session.
  * <p>
  * Everything runs on the main thread: OM SDK creates the WebView when it creates the session.
  */
@@ -74,21 +75,45 @@ class NativeOmSession implements VisibilityDetector.VisibilityListener, View.OnA
     private VisibilityDetector visibilityDetector;
     private long visibleMillis;
     private boolean impressionSent;
+    /**
+     * Number of the last registerView() call for the ad.
+     */
+    private long registration;
 
     NativeOmSession(@NonNull AdVerifications adVerifications) {
         this.adVerifications = adVerifications;
     }
 
     /**
-     * Ends the session of the ad that the view showed before, if any: the view shows another ad now, so that
-     * session would measure the wrong ad. Must be called for every ad, with or without verification scripts.
+     * Ends the session of the ad that the view showed before, because it would measure the wrong ad now, and
+     * starts the session of the ad that the view shows now. Must be called for every ad, with or without
+     * verification scripts. Then call {@link #watchImpression}.
+     * <p>
+     * A registerView() call off the main thread gets here late, maybe after a newer call for the same view or for
+     * the same ad. The newer one stays in force: the result is the same as if the calls got here in their order.
      *
-     * @param newSession session of the ad that the view shows now. It is not ended if it already measures the view.
+     * @param session      session of the ad, or null if the ad has no verification scripts.
+     * @param registration number of the registerView() call. A newer call has a greater number.
      */
-    static void endPreviousSessionOf(@NonNull View view, @Nullable NativeOmSession newSession) {
-        Object previousSession = view.getTag(R.id.prebid_native_om_session);
-        if (previousSession instanceof NativeOmSession && previousSession != newSession) {
-            ((NativeOmSession) previousSession).finish();
+    static void register(@NonNull View view, @Nullable NativeOmSession session, long registration) {
+        Object viewRegistration = view.getTag(R.id.prebid_native_registration);
+        boolean showsNewerAd = viewRegistration instanceof Long && (Long) viewRegistration > registration;
+        if (!showsNewerAd) {
+            view.setTag(R.id.prebid_native_registration, registration);
+            Object previousSession = view.getTag(R.id.prebid_native_om_session);
+            if (previousSession instanceof NativeOmSession && previousSession != session) {
+                ((NativeOmSession) previousSession).finish();
+            }
+        }
+
+        if (session == null || session.registration > registration) {
+            return;
+        }
+        session.registration = registration;
+        if (showsNewerAd) {
+            session.finish();
+        } else {
+            session.measure(view);
         }
     }
 
@@ -96,18 +121,21 @@ class NativeOmSession implements VisibilityDetector.VisibilityListener, View.OnA
      * Starts the session for the view. If the ad is registered again while its session is on, the same session
      * moves to the new view. If the session has ended, a new one starts only if the ended one didn't send its
      * impression, so an ad never sends more than one.
-     * <p>
-     * Then call {@link #watchImpression}.
      */
-    void register(@NonNull View view) {
+    private void measure(View view) {
         try {
             if (sessionManager == null) {
                 if (impressionSent) {
                     LogUtil.debug(TAG, "The native ad is already measured. Skipping Open Measurement session.");
                     return;
                 }
-                sessionManager = createSession(view);
+                sessionManager = createSessionManager(view);
                 if (sessionManager == null) {
+                    return;
+                }
+                if (!sessionManager.initNativeDisplayAdSession(adVerifications, null)) {
+                    // OM SDK may have created the session, but not its events.
+                    finish();
                     return;
                 }
                 sessionManager.registerAdView(view);
@@ -143,9 +171,15 @@ class NativeOmSession implements VisibilityDetector.VisibilityListener, View.OnA
      */
     void finish() {
         stopWatchingView();
-        if (sessionManager != null) {
-            sessionManager.stopAdSession();
-            sessionManager = null;
+        OmAdSessionManager endedSessionManager = sessionManager;
+        sessionManager = null;
+        if (endedSessionManager == null) {
+            return;
+        }
+        try {
+            endedSessionManager.stopAdSession();
+        } catch (RuntimeException e) {
+            LogUtil.error(TAG, "Can't finish the Open Measurement session: " + Log.getStackTraceString(e));
         }
     }
 
@@ -163,7 +197,11 @@ class NativeOmSession implements VisibilityDetector.VisibilityListener, View.OnA
         visibleMillis = visible ? visibleMillis + VisibilityDetector.VISIBILITY_THROTTLE_MILLIS : 0;
         if (visibleMillis >= Util.NATIVE_AD_VISIBLE_PERIOD_MILLIS) {
             impressionSent = true;
-            sessionManager.registerImpression();
+            try {
+                sessionManager.registerImpression();
+            } catch (RuntimeException e) {
+                LogUtil.error(TAG, "Can't send the Open Measurement impression: " + Log.getStackTraceString(e));
+            }
         }
     }
 
@@ -180,12 +218,7 @@ class NativeOmSession implements VisibilityDetector.VisibilityListener, View.OnA
     }
 
     @Nullable
-    private OmAdSessionManager createSession(View view) {
-        if (!OmAdSessionManager.isActive()) {
-            LogUtil.debug(TAG, "Open Measurement SDK is not active. Skipping Open Measurement session.");
-            return null;
-        }
-
+    private static OmAdSessionManager createSessionManager(View view) {
         JSLibraryManager jsLibraryManager = JSLibraryManager.getInstance(view.getContext());
         if (jsLibraryManager.getOMSDKScript().isEmpty()) {
             // Nothing else retries a failed download in an app that shows only native ads.
@@ -193,12 +226,7 @@ class NativeOmSession implements VisibilityDetector.VisibilityListener, View.OnA
             LogUtil.debug(TAG, "The OM SDK script is not loaded yet. Skipping Open Measurement session.");
             return null;
         }
-
-        OmAdSessionManager manager = OmAdSessionManager.createNewInstance(jsLibraryManager);
-        if (manager == null || !manager.initNativeDisplayAdSession(adVerifications, null)) {
-            return null;
-        }
-        return manager;
+        return OmAdSessionManager.createNewInstance(jsLibraryManager);
     }
 
     private void watchView(View view) {

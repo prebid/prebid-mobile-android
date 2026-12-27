@@ -25,6 +25,7 @@ import org.robolectric.Shadows;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
@@ -199,6 +200,66 @@ public class PrebidNativeAdTest {
                 + "{\"event\":555,\"method\":2},"
                 + "{\"event\":555,\"method\":2,\"url\":\"\"}"
                 + "],\"jstracker\":\"<script src='https://t.example/legacy.js'></script>\"}"), null));
+    }
+
+    @Test
+    public void parseOmVerifications_skipsUnusableUrlsOneByOne() throws Exception {
+        List<String> unusable = Arrays.asList(
+                "omid.js",
+                "//v.example/omid.js",
+                "https:/omid.js",
+                "https:///omid.js",
+                "https://",
+                "https://:443/omid.js",
+                "ftp://v.example/omid.js",
+                "file:///sdcard/omid.js",
+                "javascript:alert(1)",
+                "https://v.example/%zz.js",
+                "https://v.example/omid.js?p=50%",
+                "https://v.example/a b.js",
+                "https://v.example/a\nb.js",
+                "https://v.example/a\"b.js",
+                "https://v.example/a\\b.js",
+                "https://v.example/a%22b.js",
+                "https://v.example/a%5cb.js",
+                "https://v.example/a%0Ab.js"
+        );
+        List<String> usable = Arrays.asList(
+                "http://v.example/omid.js",
+                "HTTPS://v.example:8443/omid.js?a=1&b=[x]&c=${MACRO}&d=%20%C3%A9#f",
+                "https://my_vendor.example/omid.js"
+        );
+        JSONArray trackers = new JSONArray();
+        for (int i = 0; i < unusable.size(); i++) {
+            trackers.put(omTracker(unusable.get(i)));
+            trackers.put(omTracker(usable.get(i % usable.size())));
+        }
+        trackers.put(omTracker(true)).put(omTracker(new JSONArray().put("https://v.example/omid.js")));
+
+        List<Verification> verifications = PrebidNativeAd.parseOmVerifications(
+                new JSONObject().put("eventtrackers", trackers), null).getVerifications();
+
+        assertEquals(unusable.size(), verifications.size());
+        for (int i = 0; i < unusable.size(); i++) {
+            assertEquals(usable.get(i % usable.size()), verifications.get(i).getJsResource());
+        }
+    }
+
+    private static JSONObject omTracker(Object url) throws Exception {
+        return new JSONObject().put("event", 555).put("method", 2).put("url", url);
+    }
+
+    @Test
+    public void parseOmVerifications_ignoresVendorAndParametersThatAreNotStrings() throws Exception {
+        for (Object value : Arrays.asList(true, 1, new JSONArray().put("a"), new JSONObject().put("a", "b"), JSONObject.NULL, "")) {
+            JSONObject tracker = omTracker("https://v.example/omid.js")
+                    .put("ext", new JSONObject().put("vendorKey", value).put("verification_parameters", value));
+
+            List<Verification> verifications = PrebidNativeAd.parseOmVerifications(
+                    new JSONObject().put("eventtrackers", new JSONArray().put(tracker)), null).getVerifications();
+
+            assertVerification(verifications.get(0), "https://v.example/omid.js", null, null);
+        }
     }
 
     @Test

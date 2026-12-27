@@ -38,10 +38,14 @@ import org.prebid.mobile.rendering.video.vast.AdVerifications;
 import org.prebid.mobile.rendering.video.vast.Verification;
 
 import java.lang.ref.WeakReference;
+import java.net.MalformedURLException;
+import java.net.URL;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.regex.Pattern;
 
 /**
  * Response native ad object for all assets.
@@ -55,8 +59,19 @@ public class PrebidNativeAd {
     private static final int METHOD_JS = 2;
     // Custom event for a verification script to run in OM SDK, from the IAB guidance "OpenRTB support for OMSDK".
     private static final int EVENT_OMID = 555;
+    // Whitespace, control characters, quotes, backslashes and bad escapes. OM SDK puts the URL of a script into
+    // JavaScript as it is, so a quote would end the string there.
+    private static final Pattern UNSAFE_IN_SCRIPT_URL =
+            Pattern.compile("[\\s\\p{Cntrl}\\u2028\\u2029\"\\\\]|%(?!\\p{XDigit}{2})");
+    // An escaped control character, quote or backslash. OM SDK 1.4.1 runs its JavaScript as a javascript: URL, which
+    // the WebView unescapes first, so each of these would break the start of the session for all scripts of the ad.
+    // OM SDK 1.6.14 doesn't need this check.
+    private static final Pattern UNSAFE_ESCAPE = Pattern.compile("%(?:[01]\\p{XDigit}|22|5[Cc])");
 
     private static final String TAG = "PrebidNativeAd";
+
+    // Numbers the registerView() calls, because their work on the main thread may run in another order.
+    private static final AtomicLong lastRegistration = new AtomicLong();
 
     private boolean impressionIsNotNotified = true;
 
@@ -258,6 +273,8 @@ public class PrebidNativeAd {
      * Verification scripts for OM SDK: JavaScript event trackers (method 2) with the custom event 555. The
      * vendor key and the verification parameters are optional and come from {@code ext.vendorKey} and
      * {@code ext.verification_parameters}. Other JavaScript trackers are not verification scripts.
+     * <p>
+     * A tracker that OM SDK can't run is skipped here, because in the session it could break the other ones.
      *
      * @return the scripts, or null if there are none.
      */
@@ -275,28 +292,46 @@ public class PrebidNativeAd {
             if (tracker == null || !isOmTracker(tracker)) {
                 continue;
             }
+            JSONObject ext = tracker.optJSONObject("ext");
             String url = optNonEmptyString(tracker, "url");
-            if (url == null) {
-                LogUtil.debug(TAG, "Skipping OM event tracker without url");
+            String vendorKey = optNonEmptyString(ext, "vendorKey");
+            String parameters = optNonEmptyString(ext, "verification_parameters");
+            if (url != null) {
+                url = resolveNativePrice(url, price, priceMacros);
+            }
+            if (parameters != null) {
+                parameters = resolveNativePrice(parameters, price, priceMacros);
+            }
+            if (!isUsableScriptUrl(url) || hasUnsafeEscape(url) || hasUnsafeEscape(vendorKey) || hasUnsafeEscape(parameters)) {
+                LogUtil.warning(TAG, "Skipping unusable OM event tracker: " + tracker);
                 continue;
             }
-            JSONObject ext = tracker.optJSONObject("ext");
-            String vendorKey = ext == null ? null : optNonEmptyString(ext, "vendorKey");
-            String parameters = ext == null ? null : optNonEmptyString(ext, "verification_parameters");
-            verifications.add(new Verification(
-                    vendorKey,
-                    resolveNativePrice(url, price, priceMacros),
-                    parameters == null ? null : resolveNativePrice(parameters, price, priceMacros)
-            ));
+            verifications.add(new Verification(vendorKey, url, parameters));
         }
         return verifications.isEmpty() ? null : new AdVerifications(verifications);
     }
 
+    private static boolean isUsableScriptUrl(@Nullable String url) {
+        try {
+            URL parsedUrl = new URL(url);
+            String protocol = parsedUrl.getProtocol();
+            return ("https".equals(protocol) || "http".equals(protocol))
+                    && !TextUtils.isEmpty(parsedUrl.getHost())
+                    && !UNSAFE_IN_SCRIPT_URL.matcher(parsedUrl.toExternalForm()).find();
+        } catch (MalformedURLException e) {
+            return false;
+        }
+    }
+
+    private static boolean hasUnsafeEscape(@Nullable String value) {
+        return value != null && UNSAFE_ESCAPE.matcher(value).find();
+    }
+
     @Nullable
-    private static String optNonEmptyString(@NonNull JSONObject object, @NonNull String key) {
-        // optString() returns "null" for a JSON null.
-        String value = object.isNull(key) ? "" : object.optString(key);
-        return value.isEmpty() ? null : value;
+    private static String optNonEmptyString(@Nullable JSONObject object, @NonNull String key) {
+        // Not optString(): it turns any other JSON value into a string.
+        Object value = object == null ? null : object.opt(key);
+        return value instanceof String && !((String) value).isEmpty() ? (String) value : null;
     }
 
     private static void parseEvents(
@@ -451,31 +486,13 @@ public class PrebidNativeAd {
         }
         if (!expired && container != null) {
             this.listener = listener;
-
-            // Goes before the visibility checks start. It creates a WebView, which blocks the main thread, and the
-            // checks that wait for the thread then run all at once, so they would count time that hasn't passed.
-            boolean isMainThread = Looper.myLooper() == Looper.getMainLooper();
-            if (isMainThread) {
-                registerOmSession(container);
-            }
-
-            visibilityDetector = VisibilityDetector.create(container);
-            if (visibilityDetector == null) {
-                return false;
-            }
-
-            createImpressionTrackers(container);
-
             registeredView = new WeakReference<>(container);
 
-            VisibilityDetector detector = visibilityDetector;
-            if (isMainThread) {
-                watchOmImpression(detector);
+            long registration = lastRegistration.incrementAndGet();
+            if (Looper.myLooper() == Looper.getMainLooper()) {
+                trackImpression(container, registration);
             } else {
-                new Handler(Looper.getMainLooper()).post(() -> {
-                    registerOmSession(container);
-                    watchOmImpression(detector);
-                });
+                new Handler(Looper.getMainLooper()).post(() -> trackImpression(container, registration));
             }
 
             container.setOnClickListener(v -> handleClick(v, listener));
@@ -515,18 +532,20 @@ public class PrebidNativeAd {
         }
     }
 
+    /**
+     * Starts the OM session and then the visibility checks. The session goes first: it creates a WebView, which
+     * blocks the main thread, and the checks that wait for the thread then run all at once, so they would count
+     * time that hasn't passed. Nothing else runs on the main thread in between, so the image trackers and the OM
+     * impression count the same checks.
+     */
     @MainThread
-    private void registerOmSession(View container) {
-        NativeOmSession.endPreviousSessionOf(container, omSession);
-        if (omSession != null) {
-            omSession.register(container);
-        }
-    }
+    private void trackImpression(View container, long registration) {
+        NativeOmSession.register(container, omSession, registration);
 
-    @MainThread
-    private void watchOmImpression(VisibilityDetector detector) {
+        visibilityDetector = VisibilityDetector.create(container);
+        createImpressionTrackers(container);
         if (omSession != null) {
-            omSession.watchImpression(detector);
+            omSession.watchImpression(visibilityDetector);
         }
     }
 
