@@ -74,6 +74,8 @@ public class VideoView extends BaseAdView {
         @Override
         public void viewReadyForImmediateDisplay(View view) {
             if (adViewManager.isNotShowingEndCard()) {
+                // AdViewManager displays the first video on its own once it is loaded, without play().
+                changeState(State.PLAYING);
                 listener.onDisplayed(VideoView.this);
             }
             removeAllViews();
