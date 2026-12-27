@@ -46,7 +46,8 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.atomic.AtomicLong;
+import java.util.Queue;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.regex.Pattern;
 
 /**
@@ -68,8 +69,9 @@ public class PrebidNativeAd {
 
     private static final String TAG = "PrebidNativeAd";
 
-    // Numbers the registerView() calls, because their work on the main thread may run in another order.
-    private static final AtomicLong lastRegistration = new AtomicLong();
+    // What registerView() calls have to do on the main thread. It runs in the order of the calls: a call off the main
+    // thread has to wait, and a newer call on the main thread must not run before it.
+    private static final Queue<Runnable> pendingRegistrations = new ConcurrentLinkedQueue<>();
 
     private boolean impressionIsNotNotified = true;
 
@@ -243,7 +245,7 @@ public class PrebidNativeAd {
                     continue;
                 }
                 if (method != METHOD_IMAGE || (event != EVENT_IMPRESSION && event != EVENT_VIEWABLE_MRC50)) {
-                    LogUtil.debug(TAG, "Skipping native event tracker (event " + event + ", method " + method + "): " + url);
+                    LogUtil.debug(TAG, "Skipping native event tracker (event " + event + ", method " + method + "): " + urlForLog(url));
                     continue;
                 }
                 urls.add(resolveNativePrice(url, price, priceMacros));
@@ -264,13 +266,24 @@ public class PrebidNativeAd {
     }
 
     private static boolean isOmTracker(@NonNull JSONObject tracker) {
-        return tracker.optInt("event") == EVENT_OMID && tracker.optInt("method") == METHOD_JS;
+        return hasNumber(tracker, "event", EVENT_OMID) && hasNumber(tracker, "method", METHOD_JS);
+    }
+
+    /**
+     * Not optInt(): it reads 555.5 as 555.
+     *
+     * @return true if the value is this number in JSON: 555 or 555.0, but not the string "555". iOS uses the same rule.
+     */
+    private static boolean hasNumber(@NonNull JSONObject object, @NonNull String key, int number) {
+        Object value = object.opt(key);
+        return value instanceof Number && ((Number) value).doubleValue() == number;
     }
 
     /**
      * Verification scripts for OM SDK: JavaScript event trackers (method 2) with the custom event 555. The
      * vendor key and the verification parameters are optional and come from {@code ext.vendorKey} and
-     * {@code ext.verification_parameters}. Other JavaScript trackers are not verification scripts.
+     * {@code ext.verification_parameters}. OM SDK takes them only together, so if one is missing or blank, the script
+     * runs without both. Other JavaScript trackers are not verification scripts.
      * <p>
      * A tracker that OM SDK can't run is skipped here, because in the session it could break the other ones.
      *
@@ -291,18 +304,16 @@ public class PrebidNativeAd {
                 continue;
             }
             JSONObject ext = tracker.optJSONObject("ext");
-            String url = optNonEmptyString(tracker, "url");
-            String vendorKey = optNonEmptyString(ext, "vendorKey");
-            String parameters = optNonEmptyString(ext, "verification_parameters");
-            if (url != null) {
-                url = resolveNativePrice(url, price, priceMacros);
-            }
-            if (parameters != null) {
-                parameters = resolveNativePrice(parameters, price, priceMacros);
+            String url = resolveOptionalValue(tracker, "url", price, priceMacros);
+            String vendorKey = resolveOptionalValue(ext, "vendorKey", null, null);
+            String parameters = resolveOptionalValue(ext, "verification_parameters", price, priceMacros);
+            if (vendorKey == null || parameters == null) {
+                vendorKey = null;
+                parameters = null;
             }
             if (!isUsableScriptUrl(url) || hasUnsafeEscape(url) || hasUnsafeEscape(vendorKey) || hasUnsafeEscape(parameters)) {
-                // Not the user info, the query and the parameters: they may be private.
-                String loggedUrl = url == null ? null : url.replaceFirst("//[^/?#]*@", "//").replaceFirst("(?s)[?#].*", "");
+                // The URL from the bid: the resolved one may have the price in its path.
+                String loggedUrl = urlForLog(tracker.optString("url"));
                 LogUtil.warning(TAG, "Skipping unusable OM event tracker: " + vendorKey + ", " + loggedUrl);
                 continue;
             }
@@ -332,11 +343,27 @@ public class PrebidNativeAd {
         return value != null && UNSAFE_ESCAPE.matcher(value).find();
     }
 
+    /**
+     * @return the value with its price macros replaced, or null if it is blank or isn't a JSON string.
+     */
     @Nullable
-    private static String optNonEmptyString(@Nullable JSONObject object, @NonNull String key) {
+    private static String resolveOptionalValue(
+            @Nullable JSONObject object, @NonNull String key, @Nullable String price, @Nullable Map<String, MacrosModel> priceMacros
+    ) {
         // Not optString(): it turns any other JSON value into a string.
         Object value = object == null ? null : object.opt(key);
-        return value instanceof String && !((String) value).isEmpty() ? (String) value : null;
+        if (!(value instanceof String)) {
+            return null;
+        }
+        String resolved = resolveNativePrice((String) value, price, priceMacros);
+        return resolved.trim().isEmpty() ? null : resolved;
+    }
+
+    /**
+     * @return the URL without its user info, query and fragment, because they may be private.
+     */
+    private static String urlForLog(@NonNull String url) {
+        return url.replaceFirst("(?s)[?#].*", "").replaceFirst("[^/]*@", "");
     }
 
     private static void parseEvents(
@@ -493,11 +520,11 @@ public class PrebidNativeAd {
             this.listener = listener;
             registeredView = new WeakReference<>(container);
 
-            long registration = lastRegistration.incrementAndGet();
+            pendingRegistrations.add(() -> trackImpression(container));
             if (Looper.myLooper() == Looper.getMainLooper()) {
-                trackImpression(container, registration);
+                runPendingRegistrations();
             } else {
-                new Handler(Looper.getMainLooper()).post(() -> trackImpression(container, registration));
+                new Handler(Looper.getMainLooper()).post(PrebidNativeAd::runPendingRegistrations);
             }
 
             container.setOnClickListener(v -> handleClick(v, listener));
@@ -512,6 +539,14 @@ public class PrebidNativeAd {
             return true;
         }
         return false;
+    }
+
+    @MainThread
+    private static void runPendingRegistrations() {
+        Runnable registration;
+        while ((registration = pendingRegistrations.poll()) != null) {
+            registration.run();
+        }
     }
 
     private void createImpressionTrackers(View view) {
@@ -544,8 +579,8 @@ public class PrebidNativeAd {
      * impression count the same checks.
      */
     @MainThread
-    private void trackImpression(View container, long registration) {
-        NativeOmSession.register(container, omSession, registration);
+    private void trackImpression(View container) {
+        NativeOmSession.register(container, omSession);
 
         visibilityDetector = VisibilityDetector.create(container);
         createImpressionTrackers(container);

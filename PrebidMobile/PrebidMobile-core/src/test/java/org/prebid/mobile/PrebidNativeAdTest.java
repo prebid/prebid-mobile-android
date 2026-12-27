@@ -186,7 +186,7 @@ public class PrebidNativeAdTest {
         assertVerification(verifications.get(0), "https://v.example/1.js", "one.com-omid", "p=1");
         assertVerification(verifications.get(1), "https://v.example/2.js", null, null);
         assertVerification(verifications.get(2), "https://v.example/3.js", null, null);
-        assertVerification(verifications.get(3), "https://v.example/4.js", "four.com-omid", null);
+        assertVerification(verifications.get(3), "https://v.example/4.js", null, null);
     }
 
     @Test
@@ -279,6 +279,73 @@ public class PrebidNativeAdTest {
 
             assertVerification(verifications.get(0), "https://v.example/omid.js", null, null);
         }
+    }
+
+    @Test
+    public void parseOmVerifications_dropsVendorAndParametersUnlessBothAreUsable() throws Exception {
+        // An escaped quote stops OM SDK 1.4.1, but only if the value gets there.
+        String[][] incomplete = {
+                {null, "%7B%22a%22%3A1%7D"}, {"", "%7B%22a%22%3A1%7D"}, {" \t\n", "%7B%22a%22%3A1%7D"},
+                {"vendor%22", null}, {"vendor%22", ""}, {"vendor%22", " \t\n"},
+                // Blank after the macro is replaced.
+                {"vendor%22", "${AUCTION_PRICE}"}
+        };
+        for (String[] pair : incomplete) {
+            Verification verification = parseOmVerification(pair[0], pair[1]);
+            assertNotNull(Arrays.toString(pair), verification);
+            assertVerification(verification, "https://v.example/omid.js", null, null);
+        }
+
+        assertVerification(parseOmVerification("v.com-omid", "%7Ba%7D"), "https://v.example/omid.js", "v.com-omid", "%7Ba%7D");
+        assertNull(parseOmVerification("v.com-omid", "%7B%22a%22%3A1%7D"));
+        assertNull(parseOmVerification("vendor%22", "p=1"));
+    }
+
+    private static Verification parseOmVerification(String vendorKey, String parameters) throws Exception {
+        JSONObject ext = new JSONObject().putOpt("vendorKey", vendorKey).putOpt("verification_parameters", parameters);
+        JSONObject nativeObj = new JSONObject().put("eventtrackers", new JSONArray()
+                .put(omTracker("https://v.example/omid.js").put("ext", ext)));
+        AdVerifications adVerifications = PrebidNativeAd.parseOmVerifications(nativeObj, "");
+        return adVerifications == null ? null : adVerifications.getVerifications().get(0);
+    }
+
+    @Test
+    public void parseOmVerifications_eventAndMethodMustBeWholeNumbers() throws Exception {
+        // As they come in a bid, because the parser decides on the type of a number.
+        assertTrue(isOmTracker("555", "2"));
+        assertTrue(isOmTracker("555.0", "2.0"));
+        assertTrue(isOmTracker("5.55e2", "2"));
+
+        assertFalse(isOmTracker("555.5", "2.9"));
+        assertFalse(isOmTracker("555.5", "2"));
+        assertFalse(isOmTracker("555", "2.9"));
+        assertFalse(isOmTracker("554.9", "2"));
+        assertFalse(isOmTracker("-555", "2"));
+        // 555 and 2 after an overflow.
+        assertFalse(isOmTracker("4294967851", "4294967298"));
+        // Not a number in the bid. iOS doesn't accept it either.
+        assertFalse(isOmTracker("\"555\"", "\"2\""));
+        assertFalse(isOmTracker("\"555\"", "2"));
+        assertFalse(isOmTracker("555", "\"2\""));
+        assertFalse(isOmTracker("\"555.5\"", "\"2.9\""));
+        assertFalse(isOmTracker("true", "true"));
+        assertFalse(isOmTracker("null", "null"));
+        assertFalse(isOmTracker("[555]", "[2]"));
+    }
+
+    @Test
+    public void parseImpressionTrackers_verificationScriptWithBadEventOrMethodIsNotAPixel() throws Exception {
+        assertNull(PrebidNativeAd.parseImpressionTrackers(nativeObjWithTracker("555.5", "2.9"), null));
+        assertNull(PrebidNativeAd.parseImpressionTrackers(nativeObjWithTracker("\"555\"", "\"2\""), null));
+    }
+
+    private static boolean isOmTracker(String event, String method) throws Exception {
+        return PrebidNativeAd.parseOmVerifications(nativeObjWithTracker(event, method), null) != null;
+    }
+
+    private static JSONObject nativeObjWithTracker(String event, String method) throws Exception {
+        return new JSONObject("{\"eventtrackers\":[{\"event\":" + event + ",\"method\":" + method
+                + ",\"url\":\"https://v.example/omid.js\"}]}");
     }
 
     @Test

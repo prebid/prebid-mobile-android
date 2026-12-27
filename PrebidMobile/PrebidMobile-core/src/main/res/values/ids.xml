@@ -22,6 +22,4 @@
     <item name="prebid_base_margins" type="id"/>
     <!-- Tag key used to remember which native ad's Open Measurement session measures a view. -->
     <item name="prebid_native_om_session" type="id"/>
-    <!-- Tag key used to remember the number of the last registerView() call for a view. -->
-    <item name="prebid_native_registration" type="id"/>
 </resources>

@@ -141,7 +141,24 @@ public class OmAdSessionManagerTest {
         );
 
         assertEquals(1, countLogs(LogUtil.DEBUG, "Using jsResource"));
-        assertEquals(1, countLogs(LogUtil.DEBUG, "Using jsResource: " + SCRIPT_URL));
+        assertEquals(1, countLogs(LogUtil.DEBUG, "Using jsResource: doubleverify.com-omid"));
+    }
+
+    @Test
+    public void createVerificationScriptResources_logsNoPrivateValues() throws Exception {
+        createResources(
+            verification("one.com-omid", "https://user:password@one.example:8443/7.31/omid.js?token=1#secret", "secret=1"),
+            verification("two.com-omid", "https://user:pass@word@two.example/omid.js?token=1#secret", "secret=1"),
+            verification("broken.com-omid", "//user:password@broken.example/7.31/omid.js?token=1#secret", "secret=1")
+        );
+
+        assertEquals(1, countLogs(LogUtil.DEBUG, "Using jsResource: one.com-omid, https://one.example"));
+        assertEquals(1, countLogs(LogUtil.ERROR, "Skipping OM verification script: broken.com-omid"));
+        for (int priority = LogUtil.VERBOSE; priority <= LogUtil.ASSERT; priority++) {
+            for (String secret : Arrays.asList("user", "password", "token", "secret", "7.31")) {
+                assertEquals(secret, 0, countLogs(priority, secret));
+            }
+        }
     }
 
     @Test

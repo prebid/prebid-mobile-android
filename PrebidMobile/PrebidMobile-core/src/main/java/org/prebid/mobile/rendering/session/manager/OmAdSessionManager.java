@@ -597,10 +597,13 @@ public class OmAdSessionManager {
                     verificationScriptResources.add(
                         VerificationScriptResource.createVerificationScriptResourceWithParameters(vendorKey, url, params));
                 }
-                LogUtil.debug(TAG, "Using jsResource: " + verification.getJsResource());
+                // Not the whole URL: it may have private values, such as a token or the price.
+                LogUtil.debug(TAG, "Using jsResource: " + vendorKey + ", " + url.getProtocol() + "://" + url.getHost());
             }
             catch (MalformedURLException | IllegalArgumentException e) {
-                LogUtil.error(TAG, "Skipping OM verification script: " + e.getMessage());
+                // The message of MalformedURLException has the URL.
+                String reason = e instanceof MalformedURLException ? "malformed URL" : e.getMessage();
+                LogUtil.error(TAG, "Skipping OM verification script: " + verification.getVendor() + ", " + reason);
             }
         }
 

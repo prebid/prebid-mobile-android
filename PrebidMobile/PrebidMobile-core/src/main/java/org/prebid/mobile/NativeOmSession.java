@@ -75,10 +75,6 @@ class NativeOmSession implements VisibilityDetector.VisibilityListener, View.OnA
     private VisibilityDetector visibilityDetector;
     private long visibleMillis;
     private boolean impressionSent;
-    /**
-     * Number of the last registerView() call for the ad.
-     */
-    private long registration;
 
     NativeOmSession(@NonNull AdVerifications adVerifications) {
         this.adVerifications = adVerifications;
@@ -87,32 +83,16 @@ class NativeOmSession implements VisibilityDetector.VisibilityListener, View.OnA
     /**
      * Ends the session of the ad that the view showed before, because it would measure the wrong ad now, and
      * starts the session of the ad that the view shows now. Must be called for every ad, with or without
-     * verification scripts. Then call {@link #watchImpression}.
-     * <p>
-     * A registerView() call off the main thread gets here late, maybe after a newer call for the same view or for
-     * the same ad. The newer one stays in force: the result is the same as if the calls got here in their order.
+     * verification scripts, in the order of the registerView() calls. Then call {@link #watchImpression}.
      *
-     * @param session      session of the ad, or null if the ad has no verification scripts.
-     * @param registration number of the registerView() call. A newer call has a greater number.
+     * @param session session of the ad, or null if the ad has no verification scripts.
      */
-    static void register(@NonNull View view, @Nullable NativeOmSession session, long registration) {
-        Object viewRegistration = view.getTag(R.id.prebid_native_registration);
-        boolean showsNewerAd = viewRegistration instanceof Long && (Long) viewRegistration > registration;
-        if (!showsNewerAd) {
-            view.setTag(R.id.prebid_native_registration, registration);
-            Object previousSession = view.getTag(R.id.prebid_native_om_session);
-            if (previousSession instanceof NativeOmSession && previousSession != session) {
-                ((NativeOmSession) previousSession).finish();
-            }
+    static void register(@NonNull View view, @Nullable NativeOmSession session) {
+        Object previousSession = view.getTag(R.id.prebid_native_om_session);
+        if (previousSession instanceof NativeOmSession && previousSession != session) {
+            ((NativeOmSession) previousSession).finish();
         }
-
-        if (session == null || session.registration > registration) {
-            return;
-        }
-        session.registration = registration;
-        if (showsNewerAd) {
-            session.finish();
-        } else {
+        if (session != null) {
             session.measure(view);
         }
     }

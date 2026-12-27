@@ -113,6 +113,8 @@ public class NativeOmSessionTest {
 
     @After
     public void tearDown() {
+        // A test that failed may leave registrations in the queue, and the queue is static.
+        Shadows.shadowOf(Looper.getMainLooper()).idle();
         for (PrebidNativeAd ad : ads) {
             NativeOmSession session = Reflection.getFieldOf(ad, "omSession");
             if (session != null) {
@@ -185,6 +187,51 @@ public class NativeOmSessionTest {
         JSONObject parameters = startSessionArguments().getJSONObject(2);
         assertEquals("{\"p\":\"50% \\ \"}", parameters.getString("vendor.com-omid"));
         assertEquals(1, parameters.length());
+    }
+
+    @Test
+    public void registerView_withoutAVendor_runsTheScriptWithoutItsParameters() throws Exception {
+        PrebidNativeAd ad = createAd(omTracker(SCRIPT_URL, null, "%7B%22a%22%3A1%7D"));
+
+        assertTrue(register(ad, addView()));
+
+        assertEquals(Collections.singletonList(SCRIPT_URL), injectedScripts());
+        assertEquals(0, startSessionArguments().getJSONObject(2).length());
+        assertEquals(Arrays.asList("startSession", "publishLoadedEvent"), sessionEvents());
+    }
+
+    @Test
+    public void registerView_withFractionalEventOrMethod_runsNoScript() throws Exception {
+        PrebidNativeAd ad = createAd(
+                omTracker(SCRIPT_URL, "vendor.com-omid", "p=1").put("event", 555.5).put("method", 2.9),
+                omTracker(OTHER_SCRIPT_URL, "other.com-omid", "p=2").put("method", 2.9));
+
+        assertTrue(register(ad, addView()));
+
+        assertTrue(RecordingWebView.SCRIPTS.isEmpty());
+    }
+
+    @Test
+    public void registerView_logsNoPrivateValuesOfTheScripts() throws Exception {
+        PrebidNativeAd ad = createAdWithPrice("7.31",
+                omTracker("https://user:password@one.example/${AUCTION_PRICE}/omid.js?token=1#secret", "one.com-omid", "secret=1"),
+                omTracker("https://user:password@two.example/a%22/${AUCTION_PRICE}.js?token=1#secret", "two.com-omid", "secret=1"),
+                omTracker("https://user:password@three.example/omid.js?token=1#secret", "three.com-omid", "secret=1")
+                        .put("event", "555"));
+
+        register(ad, addView());
+
+        assertEquals(1, injectedScripts().size());
+        StringBuilder log = new StringBuilder();
+        for (int priority = LogUtil.VERBOSE; priority <= LogUtil.ASSERT; priority++) {
+            log.append(logger.getMessages(priority)).append('\n');
+        }
+        for (String logged : Arrays.asList("one.example", "two.example", "three.example")) {
+            assertTrue(log.toString(), log.toString().contains(logged));
+        }
+        for (String secret : Arrays.asList("user", "password", "token", "secret", "7.31")) {
+            assertFalse(log.toString(), log.toString().contains(secret));
+        }
     }
 
     @Test
@@ -326,8 +373,11 @@ public class NativeOmSessionTest {
         register(nextAd, view);
         Shadows.shadowOf(Looper.getMainLooper()).idle();
 
-        assertEquals(Collections.singletonList(OTHER_SCRIPT_URL), injectedScripts());
-        assertEquals(Arrays.asList("startSession", "publishLoadedEvent"), sessionEvents());
+        // As on the main thread: the session of the first ad ends when the view shows the next one.
+        assertEquals(
+                Arrays.asList("startSession", "publishLoadedEvent", "finishSession", "startSession", "publishLoadedEvent"),
+                sessionEvents());
+        assertNull(sessionManagerOf(ad));
         assertSame(view, viewMeasuredByOmSdk(nextAd));
     }
 
@@ -345,7 +395,7 @@ public class NativeOmSessionTest {
     }
 
     @Test
-    public void registerView_offMainThread_startsNoSessionWhenTheNextAdHasNoVerificationScripts() throws Exception {
+    public void registerView_offMainThread_endsTheSessionWhenTheNextAdHasNoVerificationScripts() throws Exception {
         PrebidNativeAd ad = createAd(omTracker(SCRIPT_URL, "vendor.com-omid", "p=1"));
         View view = addView();
 
@@ -353,7 +403,7 @@ public class NativeOmSessionTest {
         register(createAd(), view);
         Shadows.shadowOf(Looper.getMainLooper()).idle();
 
-        assertTrue(RecordingWebView.SCRIPTS.isEmpty());
+        assertEquals(Arrays.asList("startSession", "publishLoadedEvent", "finishSession"), sessionEvents());
         assertNull(sessionManagerOf(ad));
     }
 
@@ -387,6 +437,123 @@ public class NativeOmSessionTest {
         assertNull(sessionManagerOf(previousAd));
         assertEquals(2, countEvents("startSession"));
         assertEquals(1, countEvents("finishSession"));
+    }
+
+    @Test
+    public void registerView_offMainThread_movesTheSessionBeforeTheFirstViewShowsTheNextAd() throws Exception {
+        assertSessionMovesBeforeTheFirstViewShowsTheNextAd(true, false);
+    }
+
+    @Test
+    public void registerView_offMainThread_movesTheSessionWithAnImpressionBeforeTheFirstViewShowsTheNextAd() throws Exception {
+        assertSessionMovesBeforeTheFirstViewShowsTheNextAd(true, true);
+    }
+
+    @Test
+    public void registerView_movesTheSessionBeforeTheFirstViewShowsTheNextAd() throws Exception {
+        assertSessionMovesBeforeTheFirstViewShowsTheNextAd(false, false);
+    }
+
+    @Test
+    public void registerView_movesTheSessionWithAnImpressionBeforeTheFirstViewShowsTheNextAd() throws Exception {
+        assertSessionMovesBeforeTheFirstViewShowsTheNextAd(false, true);
+    }
+
+    private void assertSessionMovesBeforeTheFirstViewShowsTheNextAd(boolean moveOffMainThread, boolean afterImpression)
+            throws Exception {
+        PrebidNativeAd ad = createAd(omTracker(SCRIPT_URL, "vendor.com-omid", "p=1"));
+        PrebidNativeAd nextAd = createAd(omTracker(OTHER_SCRIPT_URL, "other.com-omid", "p=2"));
+        View firstView = addView();
+        View secondView = addView();
+        register(ad, firstView);
+        if (afterImpression) {
+            runVisibilityChecks(ad, CHECKS_FOR_IMPRESSION);
+        }
+        OmAdSessionManager session = sessionManagerOf(ad);
+
+        if (moveOffMainThread) {
+            registerOffMainThread(ad, secondView);
+        } else {
+            register(ad, secondView);
+        }
+        register(nextAd, firstView);
+        Shadows.shadowOf(Looper.getMainLooper()).idle();
+
+        assertSame(session, sessionManagerOf(ad));
+        assertSame(secondView, viewMeasuredByOmSdk(ad));
+        assertSame(firstView, viewMeasuredByOmSdk(nextAd));
+        // One session for each ad.
+        assertEquals(2, countEvents("startSession"));
+        assertEquals(0, countEvents("finishSession"));
+
+        runVisibilityChecks(ad, 2 * CHECKS_FOR_IMPRESSION);
+        assertEquals(1, countEvents("publishImpressionEvent"));
+        runVisibilityChecks(nextAd, CHECKS_FOR_IMPRESSION);
+        assertEquals(2, countEvents("publishImpressionEvent"));
+
+        // The moved session still ends together with its new view.
+        register(createAd(), secondView);
+        assertNull(sessionManagerOf(ad));
+        assertEquals(1, countEvents("finishSession"));
+        assertNoErrors();
+    }
+
+    @Test
+    public void registerView_offMainThread_endsTheMovedSessionWhenItsNewViewShowsTheNextAd() throws Exception {
+        PrebidNativeAd ad = createAd(omTracker(SCRIPT_URL, "vendor.com-omid", "p=1"));
+        View firstView = addView();
+        View secondView = addView();
+        register(ad, firstView);
+
+        registerOffMainThread(ad, secondView);
+        register(createAd(), firstView);
+        register(createAd(), secondView);
+        Shadows.shadowOf(Looper.getMainLooper()).idle();
+
+        assertNull(sessionManagerOf(ad));
+        assertEquals(Arrays.asList("startSession", "publishLoadedEvent", "finishSession"), sessionEvents());
+    }
+
+    @Test
+    public void registerView_offMainThread_withTheSameView_endsTheSessionWhenTheViewShowsTheNextAd() throws Exception {
+        PrebidNativeAd ad = createAd(omTracker(SCRIPT_URL, "vendor.com-omid", "p=1"));
+        View view = addView();
+        register(ad, view);
+
+        registerOffMainThread(ad, view);
+        register(createAd(), view);
+        Shadows.shadowOf(Looper.getMainLooper()).idle();
+
+        assertNull(sessionManagerOf(ad));
+        assertEquals(Arrays.asList("startSession", "publishLoadedEvent", "finishSession"), sessionEvents());
+    }
+
+    @Test
+    public void registerView_offMainThread_endsTheMovedSessionWhenItsNewViewIsGarbageCollected() throws Exception {
+        PrebidNativeAd ad = createAd(omTracker(SCRIPT_URL, "vendor.com-omid", "p=1"));
+        View firstView = addView();
+        register(ad, firstView);
+
+        // The queued work keeps the view until it runs, so the session always gets to the view.
+        WeakReference<View> secondView = registerNewViewOffMainThread(ad);
+        collectGarbage(() -> false, 500);
+        assertNotNull(secondView.get());
+        register(createAd(), firstView);
+        Shadows.shadowOf(Looper.getMainLooper()).idle();
+        assertEquals(Arrays.asList("startSession", "publishLoadedEvent"), sessionEvents());
+
+        assertTrue("The view is still in memory", collectGarbage(() -> secondView.get() == null, 10_000));
+        runVisibilityChecks(ad, 1);
+        assertEquals(Arrays.asList("startSession", "publishLoadedEvent", "finishSession"), sessionEvents());
+    }
+
+    private WeakReference<View> registerNewViewOffMainThread(PrebidNativeAd ad) throws Exception {
+        View view = new FrameLayout(activityController.get());
+        Thread thread = new Thread(() -> ad.registerView(view, Collections.singletonList(view),
+                new PrebidNativeAdTestHelper.TestNativeAdEventListener(expired -> {})));
+        thread.start();
+        thread.join();
+        return new WeakReference<>(view);
     }
 
     // endregion
@@ -552,12 +719,7 @@ public class NativeOmSessionTest {
         PrebidNativeAd ad = createAd(omTracker(SCRIPT_URL, "vendor.com-omid", "p=1"));
         WeakReference<View> view = registerAndRemoveView(ad);
 
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
-        while (view.get() != null && System.nanoTime() < deadline) {
-            System.gc();
-            Thread.sleep(50);
-        }
-        assertNull("The view is still in memory", view.get());
+        assertTrue("The view is still in memory", collectGarbage(() -> view.get() == null, 10_000));
 
         runVisibilityChecks(ad, 1);
         assertEquals(Arrays.asList("startSession", "publishLoadedEvent", "finishSession"), sessionEvents());
@@ -711,10 +873,14 @@ public class NativeOmSessionTest {
     }
 
     private PrebidNativeAd createAd(JSONObject... eventTrackers) throws Exception {
+        return createAdWithPrice(null, eventTrackers);
+    }
+
+    private PrebidNativeAd createAdWithPrice(String price, JSONObject... eventTrackers) throws Exception {
         JSONObject adm = new JSONObject()
                 .put("assets", new JSONArray())
                 .put("eventtrackers", new JSONArray(Arrays.asList(eventTrackers)));
-        String bid = new JSONObject().put("adm", adm.toString()).toString();
+        String bid = new JSONObject().put("adm", adm.toString()).putOpt("price", price).toString();
         PrebidNativeAd ad = PrebidNativeAd.create(CacheManager.save(bid));
         ads.add(ad);
         return ad;
@@ -756,6 +922,21 @@ public class NativeOmSessionTest {
             }
             sleep(10);
             Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(10));
+        }
+        return true;
+    }
+
+    /**
+     * @return false if the condition isn't met in time.
+     */
+    private static boolean collectGarbage(BooleanSupplier condition, long timeoutMillis) {
+        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMillis);
+        while (!condition.getAsBoolean()) {
+            if (System.nanoTime() > deadline) {
+                return false;
+            }
+            System.gc();
+            sleep(50);
         }
         return true;
     }
