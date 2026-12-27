@@ -205,28 +205,47 @@ public class PrebidNativeAdTest {
     @Test
     public void parseOmVerifications_skipsUnusableUrlsOneByOne() throws Exception {
         List<String> unusable = Arrays.asList(
+                // Not absolute.
+                "",
                 "omid.js",
+                "/omid.js",
                 "//v.example/omid.js",
-                "https:/omid.js",
-                "https:///omid.js",
-                "https://",
-                "https://:443/omid.js",
+                "v.example/omid.js",
+                // Another scheme.
                 "ftp://v.example/omid.js",
                 "file:///sdcard/omid.js",
+                "data:text/javascript,1",
                 "javascript:alert(1)",
-                "https://v.example/%zz.js",
-                "https://v.example/omid.js?p=50%",
+                "about:blank",
+                // No host.
+                "https://",
+                "https:omid.js",
+                "https:/omid.js",
+                "https:///omid.js",
+                "https://:8080/omid.js",
+                // Not valid as sent.
+                " https://v.example/omid.js",
+                "https://v.example/omid.js ",
                 "https://v.example/a b.js",
                 "https://v.example/a\nb.js",
                 "https://v.example/a\"b.js",
                 "https://v.example/a\\b.js",
+                "https://v.example/omid.js?a|b",
+                "https://v.example/omid.js?p=${MACRO}",
+                "https://v.example/omid.js?a<b",
+                "https://v.example/omid.js?a>b",
+                "https://v.example/omid.js?a^b",
+                "https://v.example/%zz.js",
+                "https://v.example/omid.js?p=50%",
+                "https://v.example/omid.js?p=100%&y=1",
+                // Valid, but they would break the JavaScript of OM SDK 1.4.1.
                 "https://v.example/a%22b.js",
                 "https://v.example/a%5cb.js",
                 "https://v.example/a%0Ab.js"
         );
         List<String> usable = Arrays.asList(
                 "http://v.example/omid.js",
-                "HTTPS://v.example:8443/omid.js?a=1&b=[x]&c=${MACRO}&d=%20%C3%A9#f",
+                "HTTPS://v.example:8443/omid.js?a=1&x=%7Bq%7D#f",
                 "https://my_vendor.example/omid.js"
         );
         JSONArray trackers = new JSONArray();

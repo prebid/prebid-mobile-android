@@ -188,6 +188,15 @@ public class NativeOmSessionTest {
     }
 
     @Test
+    public void createAd_logsAnUnusableTrackerWithoutItsPrivateValues() throws Exception {
+        createAd(omTracker("https://user:password@broken.example/a b.js?token=1#2", "broken.com-omid", "secret=1"));
+
+        List<String> warnings = logger.getMessages(LogUtil.WARN);
+        assertEquals(1, warnings.size());
+        assertTrue(warnings.get(0), warnings.get(0).endsWith("broken.com-omid, https://broken.example/a b.js"));
+    }
+
+    @Test
     public void registerView_vendorOrParametersThatAreNotStrings_runsTheScriptWithoutBoth() throws Exception {
         JSONObject booleanParameters = omTracker(SCRIPT_URL, "vendor.com-omid", null);
         booleanParameters.getJSONObject("ext").put("verification_parameters", true);

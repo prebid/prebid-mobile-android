@@ -39,6 +39,8 @@ import org.prebid.mobile.rendering.video.vast.Verification;
 
 import java.lang.ref.WeakReference;
 import java.net.MalformedURLException;
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.net.URL;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -59,10 +61,6 @@ public class PrebidNativeAd {
     private static final int METHOD_JS = 2;
     // Custom event for a verification script to run in OM SDK, from the IAB guidance "OpenRTB support for OMSDK".
     private static final int EVENT_OMID = 555;
-    // Whitespace, control characters, quotes, backslashes and bad escapes. OM SDK puts the URL of a script into
-    // JavaScript as it is, so a quote would end the string there.
-    private static final Pattern UNSAFE_IN_SCRIPT_URL =
-            Pattern.compile("[\\s\\p{Cntrl}\\u2028\\u2029\"\\\\]|%(?!\\p{XDigit}{2})");
     // An escaped control character, quote or backslash. OM SDK 1.4.1 runs its JavaScript as a javascript: URL, which
     // the WebView unescapes first, so each of these would break the start of the session for all scripts of the ad.
     // OM SDK 1.6.14 doesn't need this check.
@@ -303,7 +301,9 @@ public class PrebidNativeAd {
                 parameters = resolveNativePrice(parameters, price, priceMacros);
             }
             if (!isUsableScriptUrl(url) || hasUnsafeEscape(url) || hasUnsafeEscape(vendorKey) || hasUnsafeEscape(parameters)) {
-                LogUtil.warning(TAG, "Skipping unusable OM event tracker: " + tracker);
+                // Not the user info, the query and the parameters: they may be private.
+                String loggedUrl = url == null ? null : url.replaceFirst("//[^/?#]*@", "//").replaceFirst("(?s)[?#].*", "");
+                LogUtil.warning(TAG, "Skipping unusable OM event tracker: " + vendorKey + ", " + loggedUrl);
                 continue;
             }
             verifications.add(new Verification(vendorKey, url, parameters));
@@ -311,14 +311,19 @@ public class PrebidNativeAd {
         return verifications.isEmpty() ? null : new AdVerifications(verifications);
     }
 
+    /**
+     * OM SDK puts the URL into JavaScript as it is, so a URL with a quote, for example, would break the script.
+     *
+     * @return true for a valid http(s) URL with a host. iOS uses the same rule.
+     */
     private static boolean isUsableScriptUrl(@Nullable String url) {
         try {
-            URL parsedUrl = new URL(url);
-            String protocol = parsedUrl.getProtocol();
-            return ("https".equals(protocol) || "http".equals(protocol))
-                    && !TextUtils.isEmpty(parsedUrl.getHost())
-                    && !UNSAFE_IN_SCRIPT_URL.matcher(parsedUrl.toExternalForm()).find();
-        } catch (MalformedURLException e) {
+            // URI.getHost() is null for a host with an underscore, so the host comes from URL.
+            String host = new URL(url).getHost();
+            // Unlike URL, URI rejects characters and escapes that aren't valid.
+            String scheme = new URI(url).getScheme();
+            return !TextUtils.isEmpty(host) && ("https".equalsIgnoreCase(scheme) || "http".equalsIgnoreCase(scheme));
+        } catch (MalformedURLException | URISyntaxException e) {
             return false;
         }
     }
