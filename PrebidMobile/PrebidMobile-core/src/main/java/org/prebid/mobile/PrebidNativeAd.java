@@ -508,6 +508,9 @@ public class PrebidNativeAd {
      * If the ad has Open Measurement verification scripts, they start measuring the container here, and stop
      * when the container is registered for another ad, when its Activity is destroyed, or when it is garbage
      * collected.
+     * <p>
+     * This method can be called on any thread. The impression tracking and the click listeners are always set up on
+     * the main thread, so after a call on another thread they may start to work a moment after this method returns.
      *
      * @param container      the native ad container used to track impression
      * @param clickableViews list of views that should handle click
@@ -524,21 +527,16 @@ public class PrebidNativeAd {
             this.listener = listener;
             registeredView = new WeakReference<>(container);
 
-            pendingRegistrations.add(() -> trackImpression(container));
+            // The app may change its list before the main thread gets to this registration.
+            List<View> views = new ArrayList<>(clickableViews);
+            pendingRegistrations.add(() -> {
+                trackImpression(container);
+                setClickListeners(container, views, listener);
+            });
             if (Looper.myLooper() == Looper.getMainLooper()) {
                 runPendingRegistrations();
             } else {
                 new Handler(Looper.getMainLooper()).post(PrebidNativeAd::runPendingRegistrations);
-            }
-
-            container.setOnClickListener(v -> handleClick(v, listener));
-
-            if (clickableViews != null && clickableViews.size() > 0) {
-                for (View views : clickableViews) {
-                    if (views != null) {
-                        views.setOnClickListener(v -> handleClick(v, listener));
-                    }
-                }
             }
             return true;
         }
@@ -590,6 +588,20 @@ public class PrebidNativeAd {
         createImpressionTrackers(container);
         if (omSession != null) {
             omSession.watchImpression(visibilityDetector);
+        }
+    }
+
+    /**
+     * A click listener makes its view clickable. If the view is already laid out, Android allows that only on the
+     * main thread.
+     */
+    @MainThread
+    private void setClickListeners(View container, List<View> clickableViews, PrebidNativeAdEventListener listener) {
+        container.setOnClickListener(v -> handleClick(v, listener));
+        for (View view : clickableViews) {
+            if (view != null) {
+                view.setOnClickListener(v -> handleClick(v, listener));
+            }
         }
     }
 

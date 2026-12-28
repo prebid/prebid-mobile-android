@@ -8,11 +8,18 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.assertThat;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+
+import android.app.Activity;
 import android.os.Looper;
 import android.view.View;
+import android.widget.FrameLayout;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
+import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -20,14 +27,17 @@ import org.prebid.mobile.reflection.Reflection;
 import org.prebid.mobile.rendering.video.vast.AdVerifications;
 import org.prebid.mobile.rendering.video.vast.Verification;
 import org.prebid.mobile.test.utils.ResourceUtils;
+import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.Shadows;
+import org.robolectric.annotation.Config;
 
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -35,9 +45,31 @@ import java.util.concurrent.atomic.AtomicInteger;
 @RunWith(RobolectricTestRunner.class)
 public class PrebidNativeAdTest {
 
+    private static final String THREAD_CHECK_SETTING = "sAutoFocusableOffUIThreadWontNotifyParents";
+
+    private final List<PrebidNativeAd> adsWithClickUrl = new ArrayList<>();
+    private FrameLayout root;
+    private Boolean previousThreadCheckSetting;
+
     @Before
     public void setUp() {
         CacheManager.clear();
+    }
+
+    @After
+    public void tearDown() {
+        // A test that failed may leave registrations in the queue, and the queue is static.
+        Shadows.shadowOf(Looper.getMainLooper()).idle();
+        // Stops the visibility checks.
+        for (PrebidNativeAd ad : adsWithClickUrl) {
+            VisibilityDetector detector = Reflection.getFieldOf(ad, "visibilityDetector");
+            if (detector != null) {
+                detector.destroy();
+            }
+        }
+        if (previousThreadCheckSetting != null) {
+            Reflection.setStaticVariableTo(View.class, THREAD_CHECK_SETTING, previousThreadCheckSetting);
+        }
     }
 
     @Test
@@ -82,7 +114,8 @@ public class PrebidNativeAdTest {
         assertNull(PrebidNativeAdTestHelper.reflectAdmImpressionTrackers(nativeAd));
 
 
-        nativeAd.registerView(PrebidNativeAdTestHelper.createViewMock(), mock(List.class), mock(PrebidNativeAdEventListener.class));
+        View view = PrebidNativeAdTestHelper.createViewMock();
+        nativeAd.registerView(view, Collections.singletonList(view), mock(PrebidNativeAdEventListener.class));
 
 
         ArrayList<ImpressionTracker> trackerObjects = PrebidNativeAdTestHelper.reflectImpressionTrackerObjects(nativeAd);
@@ -403,7 +436,8 @@ public class PrebidNativeAdTest {
         assertNull(PrebidNativeAdTestHelper.reflectAdmImpressionTrackers(nativeAd));
 
 
-        nativeAd.registerView(PrebidNativeAdTestHelper.createViewMock(), mock(List.class), mock(PrebidNativeAdEventListener.class));
+        View view = PrebidNativeAdTestHelper.createViewMock();
+        nativeAd.registerView(view, Collections.singletonList(view), mock(PrebidNativeAdEventListener.class));
 
 
         ArrayList<ImpressionTracker> trackerObjects = PrebidNativeAdTestHelper.reflectImpressionTrackerObjects(nativeAd);
@@ -615,6 +649,135 @@ public class PrebidNativeAdTest {
         ArrayList<View> clickableViews = new ArrayList<>();
         clickableViews.add(view);
         assertFalse(nativeAd.registerView(view, clickableViews, null));
+    }
+
+    @Test
+    @Config(sdk = 34)
+    public void registerView_offMainThread_setsTheClickListenersOnMainThread() throws Exception {
+        PrebidNativeAdEventListener listener = mock(PrebidNativeAdEventListener.class);
+        View container = addLaidOutView();
+        View button = addLaidOutView();
+
+        assertTrue(registerOffMainThread(createAdWithClickUrl(), container, Collections.singletonList(button), listener));
+
+        // The main thread hasn't got to it yet.
+        assertFalse(container.hasOnClickListeners());
+        assertFalse(button.hasOnClickListeners());
+
+        Shadows.shadowOf(Looper.getMainLooper()).idle();
+
+        assertTrue(container.performClick());
+        verify(listener, times(1)).onAdClicked();
+        assertTrue(button.performClick());
+        verify(listener, times(2)).onAdClicked();
+    }
+
+    @Test
+    @Config(sdk = 34)
+    public void registerView_offMainThread_usesTheClickableViewsOfTheCall() throws Exception {
+        PrebidNativeAdEventListener listener = mock(PrebidNativeAdEventListener.class);
+        View button = addLaidOutView();
+        View addedLater = addLaidOutView();
+        List<View> clickableViews = new ArrayList<>(Arrays.asList(null, button));
+
+        assertTrue(registerOffMainThread(createAdWithClickUrl(), addLaidOutView(), clickableViews, listener));
+        clickableViews.clear();
+        clickableViews.add(addedLater);
+        Shadows.shadowOf(Looper.getMainLooper()).idle();
+
+        assertFalse(addedLater.hasOnClickListeners());
+        assertTrue(button.performClick());
+        verify(listener).onAdClicked();
+    }
+
+    @Test
+    @Config(sdk = 34)
+    public void registerView_offMainThread_clicksGoToTheNextAdRegisteredOnMainThread() throws Exception {
+        assertClicksGoToTheNextAd(true);
+    }
+
+    @Test
+    @Config(sdk = 34)
+    public void registerView_offMainThread_clicksGoToTheNextAdRegisteredOffMainThread() throws Exception {
+        assertClicksGoToTheNextAd(false);
+    }
+
+    private void assertClicksGoToTheNextAd(boolean nextAdOnMainThread) throws Exception {
+        PrebidNativeAdEventListener firstListener = mock(PrebidNativeAdEventListener.class);
+        PrebidNativeAdEventListener nextListener = mock(PrebidNativeAdEventListener.class);
+        View container = addLaidOutView();
+        View button = addLaidOutView();
+        List<View> clickableViews = Collections.singletonList(button);
+
+        registerOffMainThread(createAdWithClickUrl(), container, clickableViews, firstListener);
+        PrebidNativeAd nextAd = createAdWithClickUrl();
+        if (nextAdOnMainThread) {
+            nextAd.registerView(container, clickableViews, nextListener);
+        } else {
+            registerOffMainThread(nextAd, container, clickableViews, nextListener);
+        }
+        Shadows.shadowOf(Looper.getMainLooper()).idle();
+
+        container.performClick();
+        button.performClick();
+        verify(nextListener, times(2)).onAdClicked();
+        verify(firstListener, never()).onAdClicked();
+    }
+
+    @Test
+    @Config(sdk = 34)
+    public void registerView_onMainThread_setsTheClickListenersBeforeItReturns() throws Exception {
+        PrebidNativeAdEventListener listener = mock(PrebidNativeAdEventListener.class);
+        View container = addLaidOutView();
+        View button = addLaidOutView();
+
+        assertTrue(createAdWithClickUrl().registerView(container, Arrays.asList(null, button), listener));
+
+        assertTrue(container.performClick());
+        assertTrue(button.performClick());
+        verify(listener, times(2)).onAdClicked();
+    }
+
+    private PrebidNativeAd createAdWithClickUrl() throws Exception {
+        JSONObject adm = new JSONObject()
+                .put("assets", new JSONArray())
+                .put("link", new JSONObject().put("url", "https://example.test/landing"));
+        String bid = new JSONObject().put("adm", adm.toString()).toString();
+        PrebidNativeAd ad = PrebidNativeAd.create(CacheManager.save(bid));
+        adsWithClickUrl.add(ad);
+        return ad;
+    }
+
+    /**
+     * A view that Android lets only the main thread make clickable: it is attached and laid out, and the app has
+     * target SDK 26 or newer. The test manifest has an older one, so this sets what Android derives from it.
+     */
+    private View addLaidOutView() {
+        if (root == null) {
+            Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
+            root = new FrameLayout(activity);
+            activity.setContentView(root);
+            previousThreadCheckSetting = Reflection.getStaticFieldOf(View.class, THREAD_CHECK_SETTING);
+            Reflection.setStaticVariableTo(View.class, THREAD_CHECK_SETTING, false);
+        }
+        View view = new View(root.getContext());
+        root.addView(view, new FrameLayout.LayoutParams(100, 50));
+        Shadows.shadowOf(Looper.getMainLooper()).idle();
+        assertTrue(view.isAttachedToWindow());
+        assertTrue(view.isLaidOut());
+        assertFalse(view.isClickable());
+        return view;
+    }
+
+    /**
+     * Throws what registerView() throws, and leaves the work that it posts to the main thread in its queue.
+     */
+    private static boolean registerOffMainThread(
+            PrebidNativeAd ad, View container, List<View> clickableViews, PrebidNativeAdEventListener listener
+    ) throws Exception {
+        FutureTask<Boolean> registration = new FutureTask<>(() -> ad.registerView(container, clickableViews, listener));
+        new Thread(registration).start();
+        return registration.get(10, TimeUnit.SECONDS);
     }
 
 }
