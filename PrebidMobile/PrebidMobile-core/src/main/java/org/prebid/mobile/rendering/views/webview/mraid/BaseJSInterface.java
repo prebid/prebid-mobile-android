@@ -34,6 +34,7 @@ import androidx.annotation.VisibleForTesting;
 import org.json.JSONException;
 import org.json.JSONObject;
 import org.prebid.mobile.LogUtil;
+import org.prebid.mobile.PrebidMobile;
 import org.prebid.mobile.rendering.models.HTMLCreative;
 import org.prebid.mobile.rendering.models.internal.MraidEvent;
 import org.prebid.mobile.rendering.models.internal.MraidVariableContainer;
@@ -315,7 +316,8 @@ public class BaseJSInterface implements JSInterface {
         LocationInfoManager locationInfoManager = ManagersResolver.getInstance().getLocationManager();
 
         JSONObject location = new JSONObject();
-        if (locationInfoManager.isLocationAvailable()) {
+        // The same app setting decides whether bid requests carry the location.
+        if (PrebidMobile.isShareGeoLocation() && locationInfoManager.isLocationAvailable()) {
             try {
                 location.put(LOCATION_LAT, locationInfoManager.getLatitude());
                 location.put(LOCATION_LON, locationInfoManager.getLongitude());

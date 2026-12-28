@@ -60,6 +60,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.Mockito;
 import org.mockito.MockitoAnnotations;
+import org.prebid.mobile.PrebidMobile;
 import org.prebid.mobile.reflection.Reflection;
 import org.prebid.mobile.reflection.sdk.ManagersResolverReflection;
 import org.prebid.mobile.rendering.models.CreativeModel;
@@ -134,6 +135,7 @@ public class BaseJSInterfaceTest {
     public void cleanup() {
         ManagersResolver manager = ManagersResolver.getInstance();
         ManagersResolverReflection.resetManagers(manager);
+        PrebidMobile.setShareGeoLocation(false);
     }
 
     @Test
@@ -439,18 +441,8 @@ public class BaseJSInterfaceTest {
 
     @Test
     public void whenGetLocationAndLocationAvailable_ReturnLocationJson() throws JSONException {
-        ShadowActivity shadowActivity = shadowOf(testActivity);
-        shadowActivity.grantPermissions("android.permission.ACCESS_FINE_LOCATION");
-
-        LocationManager locationManager = (LocationManager) testActivity.getSystemService(Context.LOCATION_SERVICE);
-        ShadowLocationManager shadowLocationManager = shadowOf(locationManager);
-        Location location = new Location("");
-        location.setLatitude(1.0);
-        location.setLongitude(2.0);
-        location.setAccuracy(3F);
-        location.setTime(System.currentTimeMillis() - 4000);
-        shadowLocationManager.setLastKnownLocation("gps", location);
-        ManagersResolver.getInstance().prepare(testActivity);
+        PrebidMobile.setShareGeoLocation(true);
+        setLastKnownLocation();
 
         JSONObject locationJson = new JSONObject();
         locationJson.put(LOCATION_LAT, 1.0);
@@ -463,7 +455,31 @@ public class BaseJSInterfaceTest {
     }
 
     @Test
+    public void whenGetLocationAndAppDoesNotShareLocation_ReturnError() {
+        PrebidMobile.setShareGeoLocation(false);
+        setLastKnownLocation();
+
+        assertEquals(LOCATION_ERROR, spyBaseJSInterface.getLocation());
+    }
+
+    private void setLastKnownLocation() {
+        ShadowActivity shadowActivity = shadowOf(testActivity);
+        shadowActivity.grantPermissions("android.permission.ACCESS_FINE_LOCATION");
+
+        LocationManager locationManager = (LocationManager) testActivity.getSystemService(Context.LOCATION_SERVICE);
+        ShadowLocationManager shadowLocationManager = shadowOf(locationManager);
+        Location location = new Location("");
+        location.setLatitude(1.0);
+        location.setLongitude(2.0);
+        location.setAccuracy(3F);
+        location.setTime(System.currentTimeMillis() - 4000);
+        shadowLocationManager.setLastKnownLocation("gps", location);
+        ManagersResolver.getInstance().prepare(testActivity);
+    }
+
+    @Test
     public void whenGetLocationAndLocationNotAvailable_ReturnError() {
+        PrebidMobile.setShareGeoLocation(true);
         ManagersResolver.getInstance().prepare(testActivity);
 
         assertEquals(LOCATION_ERROR, spyBaseJSInterface.getLocation());
