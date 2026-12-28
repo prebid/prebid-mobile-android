@@ -243,6 +243,18 @@ public class BaseJSInterfaceTest {
     }
 
     @Test
+    public void openByAd_withoutTap_reportsErrorAndCompletesNativeCall() {
+        when(mockWebViewBase.isClicked()).thenReturn(false);
+
+        spyBaseJSInterface.openByAd("test");
+
+        verify(mockMraidController, never()).handleMraidEvent(any(), any(), any(), any());
+        verify(mockJsExecutor).executeOnError(anyString(), eq(JSInterface.ACTION_OPEN));
+        // Otherwise mraid.js would keep the ad's later commands in its queue.
+        verify(mockJsExecutor).executeNativeCallComplete();
+    }
+
+    @Test
     public void createCalendarEventTest() {
         spyBaseJSInterface.createCalendarEvent("test");
         MraidEvent event = captureHandledMraidEvent();

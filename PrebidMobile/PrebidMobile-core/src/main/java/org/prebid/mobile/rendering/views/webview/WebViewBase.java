@@ -128,12 +128,8 @@ public class WebViewBase extends AdWebView implements AdAssetsLoadedListener {
 
             @Override
             public boolean onTouch(View v, MotionEvent event) {
-                int action = event.getActionMasked();
-                // A gesture that a parent takes over, such as a feed scroll that starts on the ad,
-                // ends with ACTION_CANCEL. It was not a tap, so it must not turn the creative's next
-                // resource load into a click.
-                setIsClicked(action != MotionEvent.ACTION_CANCEL);
-                return (action == MotionEvent.ACTION_MOVE);
+                recordTouch(event);
+                return (event.getActionMasked() == MotionEvent.ACTION_MOVE);
             }
         });
 
@@ -146,6 +142,16 @@ public class WebViewBase extends AdWebView implements AdAssetsLoadedListener {
          * via-javascript
          * ***/
         loadDataWithBaseURL(PrebidMobile.SCHEME_HTTPS + "://" + domain + "/", adHTML, "text/html", "utf-8", null);
+    }
+
+    /**
+     * Updates {@link #isClicked()}, which lets the ad open a page.
+     */
+    protected void recordTouch(MotionEvent event) {
+        // A gesture that a parent takes over, such as a feed scroll that starts on the ad,
+        // ends with ACTION_CANCEL. It was not a tap, so it must not turn the creative's next
+        // resource load into a click.
+        setIsClicked(event.getActionMasked() != MotionEvent.ACTION_CANCEL);
     }
 
     public void setJSName(String name) {

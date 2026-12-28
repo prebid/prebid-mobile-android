@@ -256,6 +256,25 @@ public class BaseJSInterface implements JSInterface {
         notifyMraidEventHandler(ACTION_OPEN, url);
     }
 
+    /**
+     * Handles mraid.open() called by the ad: it needs a tap, and one tap opens one page, as for
+     * ordinary links in AdWebViewClient.
+     * <p>
+     * The check can't be in {@link #open(String)}: the SDK calls that method for ordinary links too,
+     * after AdWebViewClient has used up the tap.
+     */
+    void openByAd(String url) {
+        if (!adBaseView.isClicked()) {
+            LogUtil.warning(TAG, "The user hasn't tapped the ad. mraid.open() is blocked for: " + url);
+            onError("open() needs a tap by the user", ACTION_OPEN);
+            jsExecutor.executeNativeCallComplete();
+            return;
+        }
+
+        adBaseView.setIsClicked(false);
+        open(url);
+    }
+
     @Override
     @JavascriptInterface
     public void javaScriptCallback(String handlerHash, String method, String value) {

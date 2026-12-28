@@ -41,6 +41,13 @@ public class WebViewBanner extends WebViewBase {
         super(context, preloadedListener, mraidListener);
 
         init();
+
+        // This view loads a URL, not loadAd(), which records touches for the first part.
+        // Unlike there, move events are left to the page, so that it can scroll.
+        setOnTouchListener((view, event) -> {
+            recordTouch(event);
+            return false;
+        });
     }
 
     @Override

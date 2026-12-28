@@ -123,7 +123,7 @@ public class MainThreadJSInterface implements JSInterface {
     @Override
     @JavascriptInterface
     public void open(String url) {
-        postCommand(() -> delegate.open(url));
+        postCommand(() -> delegate.openByAd(url));
     }
 
     @Override
