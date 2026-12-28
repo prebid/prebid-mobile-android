@@ -186,8 +186,13 @@ public class VideoView extends BaseAdView {
         enableVideoPlayerClick = enable;
     }
 
+    /**
+     * Enabled by default: the video starts on its own, and is paused and resumed as the view leaves and
+     * enters the screen. When disabled before the ad is loaded, the video doesn't start until {@link #play()}.
+     */
     public void setAutoPlay(boolean enable) {
         enableAutoPlay = enable;
+        adViewManager.setAutoDisplayEnabled(enable);
 
         if (!enable) {
             stopVisibilityTracking();

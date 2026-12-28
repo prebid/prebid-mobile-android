@@ -28,6 +28,7 @@ import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
 import org.mockito.invocation.InvocationOnMock;
 import org.mockito.stubbing.Answer;
+import org.prebid.mobile.api.data.AdFormat;
 import org.prebid.mobile.api.exceptions.AdException;
 import org.prebid.mobile.api.rendering.InterstitialView;
 import org.prebid.mobile.api.rendering.VideoView;
@@ -49,6 +50,8 @@ import org.robolectric.RobolectricTestRunner;
 import org.robolectric.annotation.Config;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -611,5 +614,74 @@ public class AdViewManagerTest {
         adViewManager.onFetchingCompleted(mockTransaction);
         verify(mockCreative).createOmAdSession();
         verify(mockAdViewListener).adLoaded(any(AdDetails.class));
+    }
+
+    @Test
+    public void builtInVideoLoaded_DisplayedOnLoad() throws Exception {
+        loadVideoCreative(builtInVideoConfiguration(AdFormat.VAST));
+
+        verify(mockVideoCreative).display();
+    }
+
+    @Test
+    public void autoDisplayDisabled_BuiltInVideoLoaded_DisplayedOnlyByShow() throws Exception {
+        adViewManager.setAutoDisplayEnabled(false);
+
+        loadVideoCreative(builtInVideoConfiguration(AdFormat.VAST));
+        verify(mockAdViewListener).adLoaded(any(AdDetails.class));
+        verify(mockVideoCreative, never()).display();
+
+        adViewManager.show();
+        verify(mockVideoCreative).display();
+    }
+
+    @Test
+    public void autoDisplayDisabled_MultiformatBannerVideoLoaded_NotDisplayed() throws Exception {
+        adViewManager.setAutoDisplayEnabled(false);
+
+        loadVideoCreative(builtInVideoConfiguration(AdFormat.BANNER, AdFormat.VAST));
+
+        verify(mockVideoCreative, never()).display();
+    }
+
+    // Enabling auto display again must not take the end of the video for the first start of a built-in video.
+    @Test
+    public void autoDisplayDisabledForLoad_BuiltInVideoCompletes_NotDisplayedAgain() throws Exception {
+        adViewManager.setAutoDisplayEnabled(false);
+        loadVideoCreative(builtInVideoConfiguration(AdFormat.VAST));
+        adViewManager.show();
+
+        adViewManager.setAutoDisplayEnabled(true);
+        adViewManager.creativeDidComplete(mockVideoCreative);
+
+        verify(mockAdViewListener).videoCreativePlaybackFinished();
+        verify(mockVideoCreative).display();
+    }
+
+    private AdUnitConfiguration builtInVideoConfiguration(AdFormat first, AdFormat... rest) {
+        AdUnitConfiguration configuration = new AdUnitConfiguration();
+        configuration.setAdFormats(EnumSet.of(first, rest));
+        configuration.setBuiltInVideo(true);
+        return configuration;
+    }
+
+    private void loadVideoCreative(AdUnitConfiguration configuration) throws Exception {
+        when(mockVideoCreative.isVideo()).thenReturn(true);
+        when(mockVideoCreative.isBuiltInVideo()).thenReturn(true);
+        when(mockVideoCreative.isResolved()).thenReturn(true);
+        when(mockVideoCreative.getCreativeView()).thenReturn(mockVideoCreativeView);
+
+        CreativeFactory mockFactory = mock(CreativeFactory.class);
+        when(mockFactory.getCreative()).thenReturn(mockVideoCreative);
+        Transaction mockTransaction = mock(Transaction.class);
+        when(mockTransaction.getCreativeFactories()).thenReturn(Collections.singletonList(mockFactory));
+        TransactionManager mockTransactionManager = mock(TransactionManager.class);
+        when(mockTransactionManager.getCurrentCreative()).thenReturn(mockVideoCreative);
+        when(mockTransactionManager.getCurrentTransaction()).thenReturn(mockTransaction);
+        when(mockTransactionManager.hasTransaction()).thenReturn(true);
+
+        WhiteBox.setInternalState(adViewManager, "adConfiguration", configuration);
+        WhiteBox.setInternalState(adViewManager, "transactionManager", mockTransactionManager);
+        adViewManager.onFetchingCompleted(mockTransaction);
     }
 }

@@ -52,6 +52,7 @@ public class AdViewManager implements CreativeViewListener, TransactionManagerLi
     private static final String TAG = AdViewManager.class.getSimpleName();
 
     private boolean builtInVideoFirstStart = true;
+    private boolean autoDisplayEnabled = true;
 
     private final InterstitialManager interstitialManager;
 
@@ -221,7 +222,14 @@ public class AdViewManager implements CreativeViewListener, TransactionManagerLi
             builtInVideoFirstStart = false;
             result = result || adConfiguration.isBuiltInVideo();
         }
-        return result;
+        return autoDisplayEnabled && result;
+    }
+
+    /**
+     * When disabled, a loaded creative is displayed only by {@link #show()}, never by this class on its own.
+     */
+    public void setAutoDisplayEnabled(boolean enabled) {
+        autoDisplayEnabled = enabled;
     }
 
     public void destroy() {
