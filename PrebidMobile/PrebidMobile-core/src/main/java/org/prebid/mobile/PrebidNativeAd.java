@@ -66,6 +66,10 @@ public class PrebidNativeAd {
     // the WebView unescapes first, so each of these would break the start of the session for all scripts of the ad.
     // OM SDK 1.6.14 doesn't need this check.
     private static final Pattern UNSAFE_ESCAPE = Pattern.compile("%(?:[01]\\p{XDigit}|22|5[Cc])");
+    // The characters of CharacterSet.whitespacesAndNewlines, which iOS uses. trim() and Character.isWhitespace() have
+    // other sets: both leave out the no-break space, for example.
+    private static final Pattern BLANK = Pattern.compile(
+            "[\\u0009-\\u000D\\u0020\\u0085\\u00A0\\u1680\\u2000-\\u200B\\u2028\\u2029\\u202F\\u205F\\u3000]*");
 
     private static final String TAG = "PrebidNativeAd";
 
@@ -344,7 +348,7 @@ public class PrebidNativeAd {
     }
 
     /**
-     * @return the value with its price macros replaced, or null if it is blank or isn't a JSON string.
+     * @return the value with its price macros replaced, or null if it is blank (as on iOS) or isn't a JSON string.
      */
     @Nullable
     private static String resolveOptionalValue(
@@ -356,7 +360,7 @@ public class PrebidNativeAd {
             return null;
         }
         String resolved = resolveNativePrice((String) value, price, priceMacros);
-        return resolved.trim().isEmpty() ? null : resolved;
+        return BLANK.matcher(resolved).matches() ? null : resolved;
     }
 
     /**

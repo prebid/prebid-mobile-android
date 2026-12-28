@@ -201,6 +201,36 @@ public class NativeOmSessionTest {
     }
 
     @Test
+    public void registerView_withABlankVendorOrBlankParameters_runsTheScriptWithoutBoth() throws Exception {
+        PrebidNativeAd ad = createAd(
+                omTracker(SCRIPT_URL, "\u00A0", "%7B%22a%22%3A1%7D"),
+                omTracker(OTHER_SCRIPT_URL, "vendor.com-omid", "\u200B\u00A0 "));
+
+        assertTrue(register(ad, addView()));
+
+        assertEquals(2, injectedScripts().size());
+        assertTrue(injectedScripts().containsAll(Arrays.asList(SCRIPT_URL, OTHER_SCRIPT_URL)));
+        assertEquals(0, startSessionArguments().getJSONObject(2).length());
+        assertEquals(Arrays.asList("startSession", "publishLoadedEvent"), sessionEvents());
+    }
+
+    @Test
+    public void registerView_withControlAndBlankCharactersInText_sendsThemUnchanged() throws Exception {
+        PrebidNativeAd ad = createAd(
+                omTracker(SCRIPT_URL, "\u001C", "\u0000\u001F"),
+                omTracker(OTHER_SCRIPT_URL, "vendor\u00A0key", "\u00A0p=1\u2028"));
+
+        assertTrue(register(ad, addView()));
+
+        assertEquals(2, injectedScripts().size());
+        assertTrue(injectedScripts().containsAll(Arrays.asList(SCRIPT_URL, OTHER_SCRIPT_URL)));
+        JSONObject parameters = startSessionArguments().getJSONObject(2);
+        assertEquals("\u0000\u001F", parameters.getString("\u001C"));
+        assertEquals("\u00A0p=1\u2028", parameters.getString("vendor\u00A0key"));
+        assertEquals(Arrays.asList("startSession", "publishLoadedEvent"), sessionEvents());
+    }
+
+    @Test
     public void registerView_withFractionalEventOrMethod_runsNoScript() throws Exception {
         PrebidNativeAd ad = createAd(
                 omTracker(SCRIPT_URL, "vendor.com-omid", "p=1").put("event", 555.5).put("method", 2.9),

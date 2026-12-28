@@ -301,6 +301,35 @@ public class PrebidNativeAdTest {
         assertNull(parseOmVerification("vendor%22", "p=1"));
     }
 
+    @Test
+    public void parseOmVerifications_blankVendorOrParametersAreTheSameAsOnIos() throws Exception {
+        // All characters of CharacterSet.whitespacesAndNewlines.
+        String blanks = "\t\n\u000B\f\r \u0085\u00A0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200A\u200B"
+                + "\u2028\u2029\u202F\u205F\u3000";
+        List<String> blankValues = new ArrayList<>(Arrays.asList(blanks, " \u00A0\t\u200B\u0085 "));
+        for (char blank : blanks.toCharArray()) {
+            blankValues.add(String.valueOf(blank));
+        }
+        for (String blank : blankValues) {
+            assertVerification(parseOmVerification(blank, "p=1"), "https://v.example/omid.js", null, null);
+            assertVerification(parseOmVerification("v.com-omid", blank), "https://v.example/omid.js", null, null);
+        }
+
+        // Control characters, and characters that look blank but aren't whitespace, are text on iOS.
+        for (char text : "\u0000\u0008\u000E\u001B\u001C\u001D\u001E\u001F\u007F\u180E\u200C\u2060\uFEFF".toCharArray()) {
+            String value = String.valueOf(text);
+            assertVerification(parseOmVerification(value, "p=1"), "https://v.example/omid.js", value, "p=1");
+            assertVerification(parseOmVerification("v.com-omid", value), "https://v.example/omid.js", "v.com-omid", value);
+        }
+    }
+
+    @Test
+    public void parseOmVerifications_keepsBlankCharactersNextToText() throws Exception {
+        for (String value : Arrays.asList("\u00A0a", "a\u00A0", "a\u00A0b", " \u200B\u0085a\u202F\n")) {
+            assertVerification(parseOmVerification(value, value), "https://v.example/omid.js", value, value);
+        }
+    }
+
     private static Verification parseOmVerification(String vendorKey, String parameters) throws Exception {
         JSONObject ext = new JSONObject().putOpt("vendorKey", vendorKey).putOpt("verification_parameters", parameters);
         JSONObject nativeObj = new JSONObject().put("eventtrackers", new JSONArray()
