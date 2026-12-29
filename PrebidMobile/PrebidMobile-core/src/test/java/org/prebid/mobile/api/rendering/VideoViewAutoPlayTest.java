@@ -52,6 +52,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotSame;
+import static org.junit.Assert.assertSame;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -60,6 +62,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.prebid.mobile.api.rendering.VideoView.State.PLAYBACK_NOT_STARTED;
 import static org.prebid.mobile.api.rendering.VideoView.State.PLAYING;
+import static org.prebid.mobile.api.rendering.VideoView.State.UNDEFINED;
 
 /**
  * Starting a loaded ad with a real {@link VideoView}, {@link AdViewManager} and {@link TransactionManager}.
@@ -265,23 +268,25 @@ public class VideoViewAutoPlayTest {
     }
     // endregion
 
-    // region =============== Other calls in the same callback
+    // region =============== Other calls in the same callback, autoplay is off
     @Test
-    public void playAndPauseInOnLoaded_NotDisplayedUntilPlay() {
+    public void autoPlayOff_PlayAndPauseInOnLoaded_NotDisplayedUntilPlay() {
         videoView.setAutoPlay(false);
         onLoaded = () -> {
             videoView.play();
             videoView.pause();
         };
         load(mockCreative);
+        verify(mockCreative).trackAdLoaded();
         verify(mockCreative, never()).display();
 
         videoView.play();
         verify(mockCreative).display();
+        assertEquals(1, displayedCount);
     }
 
     @Test
-    public void playAndDestroyInOnLoaded_NotDisplayed() {
+    public void autoPlayOff_PlayAndDestroyInOnLoaded_NotDisplayed() {
         videoView.setAutoPlay(false);
         onLoaded = () -> {
             videoView.play();
@@ -294,7 +299,7 @@ public class VideoViewAutoPlayTest {
     }
 
     @Test
-    public void destroyAndPlayInOnLoaded_NotDisplayed() {
+    public void autoPlayOff_DestroyAndPlayInOnLoaded_NotDisplayed() {
         videoView.setAutoPlay(false);
         onLoaded = () -> {
             videoView.destroy();
@@ -307,20 +312,7 @@ public class VideoViewAutoPlayTest {
     }
 
     @Test
-    public void autoPlayOn_PlayAndDestroyInOnLoaded_NotDisplayed() {
-        onLoaded = () -> {
-            videoView.play();
-            videoView.destroy();
-        };
-
-        load(mockCreative);
-        becomeVisible();
-
-        verify(mockCreative, never()).display();
-    }
-
-    @Test
-    public void playAndLoadAdInOnLoaded_NeitherAdDisplayedUntilPlay() throws Exception {
+    public void autoPlayOff_PlayAndLoadAdInOnLoaded_NeitherAdDisplayedUntilPlay() throws Exception {
         videoView.setAutoPlay(false);
         String vast = ResourceUtils.convertResourceToString("vast_inline_linear.xml");
         onLoaded = () -> {
@@ -340,19 +332,128 @@ public class VideoViewAutoPlayTest {
         verify(mockCreative, never()).display();
     }
 
-    // AdViewManager catches the exception and doesn't track the load, so the ad waits for the next play().
+    // AdViewManager catches the exception and doesn't track the load.
     @Test
-    public void playInOnLoadedThatThrows_NotDisplayedUntilPlay() {
+    public void autoPlayOff_PlayInOnLoadedThatThrows_NotDisplayedUntilPlay() {
         videoView.setAutoPlay(false);
         onLoaded = () -> {
             videoView.play();
             throw new IllegalStateException("Thrown by the app");
         };
         load(mockCreative);
+        verify(mockCreative, never()).trackAdLoaded();
         verify(mockCreative, never()).display();
 
         videoView.play();
         verify(mockCreative).display();
+        assertEquals(1, displayedCount);
+    }
+    // endregion
+
+    // region =============== Other calls in the same callback, autoplay is on
+    // pause() cancels only the play() of the app, not autoplay.
+    @Test
+    public void autoPlayOn_PlayAndPauseInOnLoaded_DisplayedOnceOnLoad() {
+        onLoaded = () -> {
+            videoView.play();
+            videoView.pause();
+        };
+
+        load(mockCreative);
+
+        InOrder inOrder = inOrder(mockCreative);
+        inOrder.verify(mockCreative).trackAdLoaded();
+        inOrder.verify(mockCreative).display();
+        verify(mockCreative).display();
+        assertEquals(1, displayedCount);
+    }
+
+    // Only the first ad of a view is displayed on load, the next ones when the view is visible.
+    @Test
+    public void autoPlayOn_NextAd_PlayAndPauseInOnLoaded_DisplayedOnceWhenVisible() {
+        load(mockCreative);
+
+        onLoaded = () -> {
+            videoView.play();
+            videoView.pause();
+        };
+        CreativeVisibilityTracker firstAdTracker = getVisibilityTracker();
+        VideoCreative mockNextCreative = mockVideoCreative();
+        load(mockNextCreative);
+        verify(mockNextCreative).trackAdLoaded();
+        verify(mockNextCreative, never()).display();
+        assertNotSame(firstAdTracker, getVisibilityTracker());
+
+        becomeVisible();
+        verify(mockNextCreative).display();
+    }
+
+    @Test
+    public void autoPlayOn_PlayInOnLoadedThatThrows_DisplayedOnceOnLoad() {
+        onLoaded = () -> {
+            videoView.play();
+            throw new IllegalStateException("Thrown by the app");
+        };
+
+        load(mockCreative);
+
+        verify(mockCreative, never()).trackAdLoaded();
+        verify(mockCreative).display();
+        assertEquals(1, displayedCount);
+    }
+
+    // Visibility tracking, which displays the next ads, starts after the callback, so not when the callback throws.
+    @Test
+    public void autoPlayOn_NextAd_PlayInOnLoadedThatThrows_NotDisplayedUntilPlay() {
+        load(mockCreative);
+
+        onLoaded = () -> {
+            videoView.play();
+            throw new IllegalStateException("Thrown by the app");
+        };
+        CreativeVisibilityTracker firstAdTracker = getVisibilityTracker();
+        VideoCreative mockNextCreative = mockVideoCreative();
+        load(mockNextCreative);
+        verify(mockNextCreative, never()).trackAdLoaded();
+        verify(mockNextCreative, never()).display();
+        assertSame(firstAdTracker, getVisibilityTracker());
+
+        videoView.play();
+        verify(mockNextCreative).display();
+    }
+
+    @Test
+    public void autoPlayOn_PlayAndDestroyInOnLoaded_NotDisplayed() {
+        onLoaded = () -> {
+            videoView.play();
+            videoView.destroy();
+        };
+
+        load(mockCreative);
+        becomeVisible();
+
+        verify(mockCreative, never()).display();
+    }
+
+    @Test
+    public void autoPlayOn_PlayAndLoadAdInOnLoaded_OnlyNewAdDisplayedOnceWhenVisible() throws Exception {
+        String vast = ResourceUtils.convertResourceToString("vast_inline_linear.xml");
+        onLoaded = () -> {
+            videoView.play();
+            videoView.loadAd(configuration, vast);
+        };
+        load(mockCreative);
+        becomeVisible();
+        verify(mockCreative, never()).display();
+
+        onLoaded = () -> { };
+        VideoCreative mockNextCreative = mockVideoCreative();
+        load(mockNextCreative);
+        becomeVisible();
+
+        verify(mockNextCreative).display();
+        verify(mockCreative, never()).display();
+        assertEquals(1, displayedCount);
     }
     // endregion
 
@@ -366,6 +467,12 @@ public class VideoViewAutoPlayTest {
         }
         Transaction mockTransaction = mock(Transaction.class);
         when(mockTransaction.getCreativeFactories()).thenReturn(creativeFactories);
+
+        CreativeVisibilityTracker visibilityTracker = getVisibilityTracker();
+        if (visibilityTracker != null) {
+            visibilityTracker.stopVisibilityCheck();
+        }
+        WhiteBox.setInternalState(videoView, "videoViewState", UNDEFINED);
 
         WhiteBox.setInternalState(adViewManager, "adConfiguration", configuration);
         adViewManager.resetTransactionState();
@@ -398,6 +505,10 @@ public class VideoViewAutoPlayTest {
         visibilityTrackerListener.onVisibilityChanged(
             new VisibilityTrackerResult(NativeEventTracker.EventType.IMPRESSION, new ViewExposure(), true, true)
         );
+    }
+
+    private CreativeVisibilityTracker getVisibilityTracker() {
+        return WhiteBox.getInternalState(videoView, "visibilityTracker");
     }
 
     private VideoView.State getState() {
