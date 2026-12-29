@@ -10,6 +10,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -53,11 +54,16 @@ import java.lang.ref.WeakReference;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.time.Duration;
+import java.util.AbstractList;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -897,6 +903,329 @@ public class NativeOmSessionTest {
 
     // endregion
 
+    // region registered by two threads at once
+
+    @Test
+    public void registeredByTwoThreads_lastOffMainThread_usesOnlyTheLastCall() throws Exception {
+        assertOnlyTheLastCallIsUsed(false);
+    }
+
+    @Test
+    public void registeredByTwoThreads_lastOnMainThread_usesOnlyTheLastCall() throws Exception {
+        assertOnlyTheLastCallIsUsed(true);
+    }
+
+    private void assertOnlyTheLastCallIsUsed(boolean lastOnMainThread) throws Exception {
+        PrebidNativeAd ad = createAdWithImageTracker();
+        View otherView = addView();
+        View view = addView();
+        View button = addView();
+        PrebidNativeAdEventListener otherListener = mock(PrebidNativeAdEventListener.class);
+        PrebidNativeAdEventListener listener = mock(PrebidNativeAdEventListener.class);
+
+        registerByTwoThreads(ad, lastOnMainThread, otherView, otherListener, view, listener, button);
+
+        assertRegistered(ad, view, listener);
+        view.performClick();
+        button.performClick();
+        verify(listener, times(2)).onAdClicked();
+        trackerListenerOf(ad).onImpressionTrackerFired();
+        verify(listener).onAdImpression();
+        verify(otherListener, never()).onAdClicked();
+        verify(otherListener, never()).onAdImpression();
+
+        runVisibilityChecks(ad, 2 * CHECKS_FOR_IMPRESSION);
+        assertEquals(Arrays.asList("startSession", "publishLoadedEvent", "publishImpressionEvent"), sessionEvents());
+        assertNoErrors();
+    }
+
+    @Test
+    public void registeredByTwoThreads_bothOffMainThread_usesOnlyTheLastCall() throws Exception {
+        PrebidNativeAd ad = createAdWithImageTracker();
+        View otherView = addView();
+        View view = addView();
+        PrebidNativeAdEventListener listener = mock(PrebidNativeAdEventListener.class);
+
+        assertTrue(registerOffMainThreadDuring(ad, view, view, listener, () -> {
+            registerOffMainThread(ad, otherView);
+            return null;
+        }));
+        Shadows.shadowOf(Looper.getMainLooper()).idle();
+
+        assertRegistered(ad, view, listener);
+        assertEquals(Arrays.asList("startSession", "publishLoadedEvent"), sessionEvents());
+    }
+
+    @Test
+    public void registeredByTwoThreads_lastWithoutAListener_notifiesNobody() throws Exception {
+        for (boolean lastOnMainThread : new boolean[]{true, false}) {
+            PrebidNativeAd ad = createAdWithImageTracker();
+            View view = addView();
+            View button = addView();
+            PrebidNativeAdEventListener otherListener = mock(PrebidNativeAdEventListener.class);
+
+            registerByTwoThreads(ad, lastOnMainThread, addView(), otherListener, view, null, button);
+
+            assertRegistered(ad, view, null);
+            view.performClick();
+            button.performClick();
+            trackerListenerOf(ad).onImpressionTrackerFired();
+            verify(otherListener, never()).onAdClicked();
+            verify(otherListener, never()).onAdImpression();
+        }
+    }
+
+    @Test
+    public void registeredByTwoThreads_movesTheSessionToTheViewOfTheLastCall() throws Exception {
+        for (boolean lastOnMainThread : new boolean[]{true, false}) {
+            RecordingWebView.SCRIPTS.clear();
+            PrebidNativeAd ad = createAdWithImageTracker();
+            register(ad, addView());
+            runVisibilityChecks(ad, CHECKS_FOR_IMPRESSION);
+            OmAdSessionManager session = sessionManagerOf(ad);
+            View view = addView();
+            PrebidNativeAdEventListener listener = mock(PrebidNativeAdEventListener.class);
+
+            registerByTwoThreads(ad, lastOnMainThread, addView(), null, view, listener, view);
+
+            assertSame(session, sessionManagerOf(ad));
+            assertRegistered(ad, view, listener);
+            runVisibilityChecks(ad, 2 * CHECKS_FOR_IMPRESSION);
+            assertEquals(Arrays.asList("startSession", "publishLoadedEvent", "publishImpressionEvent"), sessionEvents());
+        }
+    }
+
+    @Test
+    public void registeredByTwoThreads_lastOffMainThread_expiresOnlyWithTheViewOfTheLastCall() throws Exception {
+        assertExpiresOnlyWithTheViewOfTheLastCall(false);
+    }
+
+    @Test
+    public void registeredByTwoThreads_lastOnMainThread_expiresOnlyWithTheViewOfTheLastCall() throws Exception {
+        assertExpiresOnlyWithTheViewOfTheLastCall(true);
+    }
+
+    private void assertExpiresOnlyWithTheViewOfTheLastCall(boolean lastOnMainThread) throws Exception {
+        PrebidNativeAd ad = createAdWithImageTracker();
+        View otherView = addView();
+        View view = addView();
+        PrebidNativeAdEventListener otherListener = mock(PrebidNativeAdEventListener.class);
+        PrebidNativeAdEventListener listener = mock(PrebidNativeAdEventListener.class);
+        registerByTwoThreads(ad, lastOnMainThread, otherView, otherListener, view, listener, view);
+
+        clearReferencesTo(otherView, ad);
+        new PrebidNativeAd.CacheExpireListenerImpl(ad).onCacheExpired();
+
+        assertFalse(PrebidNativeAdTestHelper.isExpired(ad));
+        assertRegistered(ad, view, listener);
+        assertEquals(Arrays.asList("startSession", "publishLoadedEvent"), sessionEvents());
+
+        clearReferencesTo(view, ad);
+        new PrebidNativeAd.CacheExpireListenerImpl(ad).onCacheExpired();
+
+        assertTrue(PrebidNativeAdTestHelper.isExpired(ad));
+        assertEquals(Arrays.asList("startSession", "publishLoadedEvent", "finishSession"), sessionEvents());
+        verify(listener).onAdExpired();
+        verify(otherListener, never()).onAdExpired();
+    }
+
+    /**
+     * Calls registerView() on the main thread and on another one. The call that starts first finishes last: it waits
+     * in the list of the app until the other call is done.
+     */
+    private void registerByTwoThreads(
+            PrebidNativeAd ad, boolean lastOnMainThread, View otherView, PrebidNativeAdEventListener otherListener,
+            View lastView, PrebidNativeAdEventListener lastListener, View button
+    ) throws Exception {
+        List<View> otherClickableViews = Collections.singletonList(button);
+        if (lastOnMainThread) {
+            FutureTask<Boolean> other = new FutureTask<>(() -> ad.registerView(otherView, otherClickableViews, otherListener));
+            assertTrue(ad.registerView(lastView, listThatRuns(button, () -> {
+                new Thread(other).start();
+                return other.get(10, TimeUnit.SECONDS);
+            }), lastListener));
+            assertTrue(other.get());
+        } else {
+            assertTrue(registerOffMainThreadDuring(ad, lastView, button, lastListener, () -> {
+                assertTrue(ad.registerView(otherView, otherClickableViews, otherListener));
+                detectors.add(Reflection.getFieldOf(ad, "visibilityDetector"));
+                return null;
+            }));
+        }
+        Shadows.shadowOf(Looper.getMainLooper()).idle();
+    }
+
+    /**
+     * Stops a registerView() call of another thread while it reads the list of the app, runs the action on this
+     * thread, and lets the call finish. Leaves the work that it posts to the main thread in its queue.
+     *
+     * @return the result of registerView().
+     */
+    private static boolean registerOffMainThreadDuring(
+            PrebidNativeAd ad, View view, View button, PrebidNativeAdEventListener listener, Callable<Void> action
+    ) throws Exception {
+        CountDownLatch reading = new CountDownLatch(1);
+        CountDownLatch actionDone = new CountDownLatch(1);
+        List<View> clickableViews = listThatRuns(button, () -> {
+            reading.countDown();
+            return actionDone.await(10, TimeUnit.SECONDS);
+        });
+        FutureTask<Boolean> registration = new FutureTask<>(() -> ad.registerView(view, clickableViews, listener));
+        new Thread(registration).start();
+        try {
+            assertTrue(reading.await(10, TimeUnit.SECONDS));
+            action.call();
+        } finally {
+            actionDone.countDown();
+        }
+        return registration.get(10, TimeUnit.SECONDS);
+    }
+
+    private static List<View> listThatRuns(View view, Callable<?> whenItIsRead) {
+        return new AbstractList<View>() {
+            @Override
+            public View get(int index) {
+                try {
+                    whenItIsRead.call();
+                } catch (Exception e) {
+                    throw new AssertionError(e);
+                }
+                return view;
+            }
+
+            @Override
+            public int size() {
+                return 1;
+            }
+        };
+    }
+
+    /**
+     * Everything that the ad keeps from a registerView() call must come from the same one.
+     */
+    private static void assertRegistered(PrebidNativeAd ad, View view, PrebidNativeAdEventListener listener) throws Exception {
+        assertSame(view, viewMeasuredByOmSdk(ad));
+        NativeOmSession session = Reflection.getFieldOf(ad, "omSession");
+        assertSame(view, viewIn(session, "viewReference"));
+        assertSame(view, viewIn(ad, "registeredView"));
+        assertSame(listener, Reflection.getFieldOf(ad, "listener"));
+        VisibilityDetector detector = Reflection.getFieldOf(ad, "visibilityDetector");
+        assertSame(view, viewIn(detector, "viewReference"));
+        assertSame(detector, Reflection.getFieldOf(session, "visibilityDetector"));
+        assertSame(detector, Reflection.getFieldOf(imageTrackerOf(ad), "visibilityDetector"));
+    }
+
+    private static View viewIn(Object object, String weakReferenceField) {
+        WeakReference<View> reference = Reflection.getFieldOf(object, weakReferenceField);
+        return reference.get();
+    }
+
+    private static ImpressionTracker imageTrackerOf(PrebidNativeAd ad) {
+        List<ImpressionTracker> trackers = Reflection.getFieldOf(ad, "impressionTrackers");
+        assertEquals(1, trackers.size());
+        return trackers.get(0);
+    }
+
+    private static ImpressionTrackerListener trackerListenerOf(PrebidNativeAd ad) {
+        return Reflection.getFieldOf(imageTrackerOf(ad), "impressionTrackerListener");
+    }
+
+    private PrebidNativeAd createAdWithImageTracker() throws Exception {
+        return createAd(
+                omTracker(SCRIPT_URL, "vendor.com-omid", "p=1"),
+                new JSONObject().put("event", 1).put("method", 1).put("url", "http://127.0.0.1:1/imp"));
+    }
+
+    // endregion
+
+    // region expiry during a registration
+
+    @Test
+    public void expiry_whileARegistrationWaitsForTheMainThread_keepsTheAd() throws Exception {
+        PrebidNativeAd ad = createAdWithImageTracker();
+        View view = addView();
+        PrebidNativeAdEventListener listener = mock(PrebidNativeAdEventListener.class);
+        assertTrue(registerOffMainThreadDuring(ad, view, view, listener, () -> null));
+
+        new PrebidNativeAd.CacheExpireListenerImpl(ad).onCacheExpired();
+        Shadows.shadowOf(Looper.getMainLooper()).idle();
+
+        assertFalse(PrebidNativeAdTestHelper.isExpired(ad));
+        assertRegistered(ad, view, listener);
+        assertEquals(Arrays.asList("startSession", "publishLoadedEvent"), sessionEvents());
+        view.performClick();
+        verify(listener).onAdClicked();
+        verify(listener, never()).onAdExpired();
+    }
+
+    @Test
+    public void expiry_whileARegistrationReadsTheListOfTheApp_rejectsTheRegistration() throws Exception {
+        PrebidNativeAd ad = createAdWithImageTracker();
+        PrebidNativeAd previousAd = createAdWithImageTracker();
+        View view = addView();
+        PrebidNativeAdEventListener previousListener = mock(PrebidNativeAdEventListener.class);
+        PrebidNativeAdEventListener listener = mock(PrebidNativeAdEventListener.class);
+        previousAd.registerView(view, Collections.singletonList(view), previousListener);
+
+        assertFalse(registerOffMainThreadDuring(ad, view, view, listener, () -> {
+            new PrebidNativeAd.CacheExpireListenerImpl(ad).onCacheExpired();
+            return null;
+        }));
+        Shadows.shadowOf(Looper.getMainLooper()).idle();
+
+        // Nothing of the expired ad is set up, so the view still belongs to the ad that it showed before.
+        assertTrue(PrebidNativeAdTestHelper.isExpired(ad));
+        assertNull(sessionManagerOf(ad));
+        assertNull(Reflection.getFieldOf(ad, "registeredView"));
+        assertNull(Reflection.getFieldOf(ad, "visibilityDetector"));
+        assertRegistered(previousAd, view, previousListener);
+        assertEquals(Arrays.asList("startSession", "publishLoadedEvent"), sessionEvents());
+        view.performClick();
+        verify(previousListener).onAdClicked();
+        verify(listener, never()).onAdClicked();
+    }
+
+    @Test
+    public void expiry_whileARegistrationReadsTheListOfTheApp_notifiesThePreviousListener() throws Exception {
+        PrebidNativeAd ad = createAdWithImageTracker();
+        View previousView = addView();
+        View view = addView();
+        PrebidNativeAdEventListener previousListener = mock(PrebidNativeAdEventListener.class);
+        PrebidNativeAdEventListener listener = mock(PrebidNativeAdEventListener.class);
+        ad.registerView(previousView, Collections.singletonList(previousView), previousListener);
+        clearReferencesTo(previousView, ad);
+
+        assertFalse(registerOffMainThreadDuring(ad, view, view, listener, () -> {
+            new PrebidNativeAd.CacheExpireListenerImpl(ad).onCacheExpired();
+            return null;
+        }));
+        Shadows.shadowOf(Looper.getMainLooper()).idle();
+
+        verify(previousListener).onAdExpired();
+        verify(listener, never()).onAdExpired();
+        assertFalse(view.hasOnClickListeners());
+        assertEquals(Arrays.asList("startSession", "publishLoadedEvent", "finishSession"), sessionEvents());
+    }
+
+    @Test
+    public void expiry_whenTheListenerRegistersTheAdAgain_rejectsTheRegistration() throws Exception {
+        PrebidNativeAd ad = createAdWithImageTracker();
+        View previousView = addView();
+        View view = addView();
+        AtomicReference<Boolean> registered = new AtomicReference<>();
+        ad.registerView(previousView, Collections.singletonList(previousView), new PrebidNativeAdTestHelper.TestNativeAdEventListener(
+                expired -> registered.set(ad.registerView(view, Collections.singletonList(view), null))));
+        clearReferencesTo(previousView, ad);
+
+        new PrebidNativeAd.CacheExpireListenerImpl(ad).onCacheExpired();
+
+        assertEquals(false, registered.get());
+        assertFalse(view.hasOnClickListeners());
+        assertEquals(Arrays.asList("startSession", "publishLoadedEvent", "finishSession"), sessionEvents());
+    }
+
+    // endregion
+
     private static JSONObject omTracker(String url, String vendorKey, String parameters) throws Exception {
         JSONObject ext = new JSONObject().putOpt("vendorKey", vendorKey).putOpt("verification_parameters", parameters);
         return new JSONObject().put("event", 555).put("method", 2).put("url", url).put("ext", ext);
@@ -909,6 +1238,7 @@ public class NativeOmSessionTest {
     private PrebidNativeAd createAdWithPrice(String price, JSONObject... eventTrackers) throws Exception {
         JSONObject adm = new JSONObject()
                 .put("assets", new JSONArray())
+                .put("link", new JSONObject().put("url", "https://example.test/landing"))
                 .put("eventtrackers", new JSONArray(Arrays.asList(eventTrackers)));
         String bid = new JSONObject().put("adm", adm.toString()).putOpt("price", price).toString();
         PrebidNativeAd ad = PrebidNativeAd.create(CacheManager.save(bid));
@@ -1028,17 +1358,23 @@ public class NativeOmSessionTest {
         }
     }
 
-    /**
-     * What the garbage collector does to the references to a view.
-     */
     private static void clearViewReferences(PrebidNativeAd ad) {
+        clearReferencesTo(viewIn(ad, "registeredView"), ad);
+    }
+
+    /**
+     * What the garbage collector does to the references that the ad has to a view.
+     */
+    private static void clearReferencesTo(View view, PrebidNativeAd ad) {
         NativeOmSession session = Reflection.getFieldOf(ad, "omSession");
         VisibilityDetector detector = Reflection.getFieldOf(ad, "visibilityDetector");
         for (WeakReference<View> reference : Arrays.<WeakReference<View>>asList(
                 Reflection.getFieldOf(ad, "registeredView"),
                 Reflection.getFieldOf(session, "viewReference"),
                 Reflection.getFieldOf(detector, "viewReference"))) {
-            reference.clear();
+            if (reference.get() == view) {
+                reference.clear();
+            }
         }
     }
 

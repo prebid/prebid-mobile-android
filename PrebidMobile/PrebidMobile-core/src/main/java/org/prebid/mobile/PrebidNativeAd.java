@@ -73,8 +73,9 @@ public class PrebidNativeAd {
 
     private static final String TAG = "PrebidNativeAd";
 
-    // What registerView() calls have to do on the main thread. It runs in the order of the calls: a call off the main
-    // thread has to wait, and a newer call on the main thread must not run before it.
+    // The registerView() calls that are not applied yet. The main thread applies them in the order of this queue: a call
+    // off the main thread has to wait, and a newer call on the main thread must not run before it. The lock of the
+    // queue also guards the "expired" field of the ads, so an ad can't expire while one of its registrations waits.
     private static final Queue<Runnable> pendingRegistrations = new ConcurrentLinkedQueue<>();
 
     private boolean impressionIsNotNotified = true;
@@ -517,30 +518,28 @@ public class PrebidNativeAd {
      * @param listener must not contain any references to View, Activity, because it can be in memory for a long time.
      *                 Should be class implementation and not anonymous object.
      *                 If it is anonymous class it can produce memory leak.
-     * @return true if views registered successfully
+     * @return true if views registered successfully, false if there are no views or the ad has expired
      */
     public boolean registerView(View container, List<View> clickableViews, final PrebidNativeAdEventListener listener) {
         if (container == null || clickableViews == null || clickableViews.isEmpty()) {
             return false;
         }
-        if (!expired && container != null) {
-            this.listener = listener;
-            registeredView = new WeakReference<>(container);
-
-            // The app may change its list before the main thread gets to this registration.
-            List<View> views = new ArrayList<>(clickableViews);
-            pendingRegistrations.add(() -> {
-                trackImpression(container);
-                setClickListeners(container, views, listener);
-            });
-            if (Looper.myLooper() == Looper.getMainLooper()) {
-                runPendingRegistrations();
-            } else {
-                new Handler(Looper.getMainLooper()).post(PrebidNativeAd::runPendingRegistrations);
+        // The app may change its list before the main thread gets to this registration.
+        List<View> views = new ArrayList<>(clickableViews);
+        // Another thread may register the ad at the same time, so nothing of the ad changes here: the queue decides
+        // which registration is the last one, and that one sets everything.
+        synchronized (pendingRegistrations) {
+            if (expired) {
+                return false;
             }
-            return true;
+            pendingRegistrations.add(() -> applyRegistration(container, views, listener));
         }
-        return false;
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            runPendingRegistrations();
+        } else {
+            new Handler(Looper.getMainLooper()).post(PrebidNativeAd::runPendingRegistrations);
+        }
+        return true;
     }
 
     @MainThread
@@ -548,6 +547,37 @@ public class PrebidNativeAd {
         Runnable registration;
         while ((registration = pendingRegistrations.poll()) != null) {
             registration.run();
+        }
+    }
+
+    @MainThread
+    private void applyRegistration(View container, List<View> clickableViews, PrebidNativeAdEventListener listener) {
+        this.listener = listener;
+        registeredView = new WeakReference<>(container);
+        trackImpression(container);
+        setClickListeners(container, clickableViews, listener);
+    }
+
+    /**
+     * Makes the ad expired, so it can't be registered anymore. Only a live registered view keeps the ad, also if its
+     * registration still waits for the main thread. An ad that was never registered expires too.
+     *
+     * @return false if the ad is kept.
+     */
+    @MainThread
+    private boolean expire() {
+        while (true) {
+            runPendingRegistrations();
+            if (registeredView != null && registeredView.get() != null) {
+                return false;
+            }
+            synchronized (pendingRegistrations) {
+                // Another thread may have added a registration in the meantime.
+                if (pendingRegistrations.isEmpty()) {
+                    expired = true;
+                    return true;
+                }
+            }
         }
     }
 
@@ -676,14 +706,11 @@ public class PrebidNativeAd {
         @Override
         public void onCacheExpired() {
             LogUtil.error(TAG, "Cache expired");
-            WeakReference<View> weakReference = ad.registeredView;
-            // Only a live registered view keeps the ad; never-registered ads expire too.
-            if (weakReference != null && weakReference.get() != null) return;
+            if (!ad.expire()) return;
 
             if (ad.listener != null) {
                 ad.listener.onAdExpired();
             }
-            ad.expired = true;
             if (ad.omSession != null) {
                 ad.omSession.finish();
             }
