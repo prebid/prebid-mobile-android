@@ -13,6 +13,10 @@ Easily include the Prebid Mobile SDK using Maven. Simply add this line to your g
 implementation 'org.prebid:prebid-mobile-sdk:3.5.0'
 ```
 
+## SDK size and startup
+
+See the [release notes](https://github.com/prebid/prebid-mobile-android/releases) for the core SDK's added APK size, initialization time and startup stability check. The [measurement guide](scripts/release-metrics/README.md) explains how to interpret and reproduce the results.
+
 ## Build from source
 
 Build Prebid Mobile from source code. After cloning the repo, from the root directory run

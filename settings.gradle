@@ -79,3 +79,9 @@ project(':PrebidInternalTestApp').projectDir = new File('Example/PrebidInternalT
 project(':PrebidNextGenDemo').projectDir = new File('Example/PrebidNextGenDemo')
 
 //project(':DrPrebid').projectDir = new File('tools/drprebid')
+
+// Keep the release benchmark out of normal builds and publication tasks.
+if (providers.gradleProperty("releaseMetrics").isPresent()) {
+    include ':releaseMetrics'
+    project(':releaseMetrics').projectDir = new File('scripts/release-metrics')
+}
