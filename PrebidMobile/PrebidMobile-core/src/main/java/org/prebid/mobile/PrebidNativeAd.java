@@ -20,8 +20,11 @@ import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
+import android.os.Handler;
+import android.os.Looper;
 import android.text.TextUtils;
 import android.view.View;
+import androidx.annotation.MainThread;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import org.json.JSONArray;
@@ -31,12 +34,21 @@ import org.prebid.mobile.rendering.bidding.events.EventsNotifier;
 import org.prebid.mobile.rendering.models.internal.MacrosModel;
 import org.prebid.mobile.rendering.utils.helpers.ExternalViewerUtils;
 import org.prebid.mobile.rendering.utils.helpers.MacrosResolutionHelper;
+import org.prebid.mobile.rendering.video.vast.AdVerifications;
+import org.prebid.mobile.rendering.video.vast.Verification;
 
 import java.lang.ref.WeakReference;
+import java.net.MalformedURLException;
+import java.net.URI;
+import java.net.URISyntaxException;
+import java.net.URL;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Queue;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.regex.Pattern;
 
 /**
  * Response native ad object for all assets.
@@ -47,8 +59,24 @@ public class PrebidNativeAd {
     private static final int EVENT_IMPRESSION = 1;
     private static final int EVENT_VIEWABLE_MRC50 = 2;
     private static final int METHOD_IMAGE = 1;
+    private static final int METHOD_JS = 2;
+    // Custom event for a verification script to run in OM SDK, from the IAB guidance "OpenRTB support for OMSDK".
+    private static final int EVENT_OMID = 555;
+    // An escaped control character, quote or backslash. OM SDK 1.4.1 runs its JavaScript as a javascript: URL, which
+    // the WebView unescapes first, so each of these would break the start of the session for all scripts of the ad.
+    // OM SDK 1.6.14 doesn't need this check.
+    private static final Pattern UNSAFE_ESCAPE = Pattern.compile("%(?:[01]\\p{XDigit}|22|5[Cc])");
+    // The characters of CharacterSet.whitespacesAndNewlines, which iOS uses. trim() and Character.isWhitespace() have
+    // other sets: both leave out the no-break space, for example.
+    private static final Pattern BLANK = Pattern.compile(
+            "[\\u0009-\\u000D\\u0020\\u0085\\u00A0\\u1680\\u2000-\\u200B\\u2028\\u2029\\u202F\\u205F\\u3000]*");
 
     private static final String TAG = "PrebidNativeAd";
+
+    // The registerView() calls that are not applied yet. The main thread applies them in the order of this queue: a call
+    // off the main thread has to wait, and a newer call on the main thread must not run before it. The lock of the
+    // queue also guards the "expired" field of the ads, so an ad can't expire while one of its registrations waits.
+    private static final Queue<Runnable> pendingRegistrations = new ConcurrentLinkedQueue<>();
 
     private boolean impressionIsNotNotified = true;
 
@@ -70,6 +98,9 @@ public class PrebidNativeAd {
     private String impEvent;
     @Nullable
     private String privacyUrl;
+    // Null if the ad has no verification scripts. Used only on the main thread.
+    @Nullable
+    private NativeOmSession omSession;
 
 
     private static String resolveNativePrice(String url, String price, Map<String, MacrosModel> priceMacros) {
@@ -165,6 +196,11 @@ public class PrebidNativeAd {
 
                 ad.imp_trackers = parseImpressionTrackers(nativeObj, price);
 
+                AdVerifications adVerifications = parseOmVerifications(nativeObj, price);
+                if (adVerifications != null) {
+                    ad.omSession = new NativeOmSession(adVerifications);
+                }
+
                 if (nativeObj.has("privacy")) {
                     String url = nativeObj.getString("privacy");
                     ad.setPrivacyUrl(url);
@@ -187,7 +223,9 @@ public class PrebidNativeAd {
      * Not fired: JavaScript trackers (method 2), which need a page to run in and would only
      * be downloaded, never executed, if requested as a pixel; and events this SDK does not
      * measure (100% viewable, video, custom), which would otherwise be reported as met at
-     * 50% visibility. A missing event or method is treated as an impression pixel, as before.
+     * 50% visibility. OM verification scripts are not pixels either: see
+     * {@link #parseOmVerifications}. A missing event or method is treated as an impression
+     * pixel, as before.
      * The same URL sent in both {@code imptrackers} and {@code eventtrackers}, as Native 1.2
      * recommends during migration, is fired once.
      *
@@ -208,11 +246,11 @@ public class PrebidNativeAd {
                 String url = tracker.optString("url", "");
                 int event = tracker.optInt("event", EVENT_IMPRESSION);
                 int method = tracker.optInt("method", METHOD_IMAGE);
-                if (url.isEmpty()) {
+                if (url.isEmpty() || isOmTracker(tracker)) {
                     continue;
                 }
                 if (method != METHOD_IMAGE || (event != EVENT_IMPRESSION && event != EVENT_VIEWABLE_MRC50)) {
-                    LogUtil.debug(TAG, "Skipping native event tracker (event " + event + ", method " + method + "): " + url);
+                    LogUtil.debug(TAG, "Skipping native event tracker (event " + event + ", method " + method + "): " + urlForLog(url));
                     continue;
                 }
                 urls.add(resolveNativePrice(url, price, priceMacros));
@@ -230,6 +268,107 @@ public class PrebidNativeAd {
         }
 
         return urls.isEmpty() ? null : new ArrayList<>(urls);
+    }
+
+    private static boolean isOmTracker(@NonNull JSONObject tracker) {
+        return hasNumber(tracker, "event", EVENT_OMID) && hasNumber(tracker, "method", METHOD_JS);
+    }
+
+    /**
+     * Not optInt(): it reads 555.5 as 555.
+     *
+     * @return true if the value is this number in JSON: 555 or 555.0, but not the string "555". iOS uses the same rule.
+     */
+    private static boolean hasNumber(@NonNull JSONObject object, @NonNull String key, int number) {
+        Object value = object.opt(key);
+        return value instanceof Number && ((Number) value).doubleValue() == number;
+    }
+
+    /**
+     * Verification scripts for OM SDK: JavaScript event trackers (method 2) with the custom event 555. The
+     * vendor key and the verification parameters are optional and come from {@code ext.vendorKey} and
+     * {@code ext.verification_parameters}. OM SDK takes them only together, so if one is missing or blank, the script
+     * runs without both. Other JavaScript trackers are not verification scripts.
+     * <p>
+     * A tracker that OM SDK can't run is skipped here, because in the session it could break the other ones.
+     *
+     * @return the scripts, or null if there are none.
+     */
+    @Nullable
+    static AdVerifications parseOmVerifications(@NonNull JSONObject nativeObj, @Nullable String price) {
+        JSONArray eventTrackers = nativeObj.optJSONArray("eventtrackers");
+        if (eventTrackers == null) {
+            return null;
+        }
+
+        Map<String, MacrosModel> priceMacros = price == null ? null : MacrosResolutionHelper.auctionPriceMacros(price);
+        ArrayList<Verification> verifications = new ArrayList<>();
+        for (int i = 0; i < eventTrackers.length(); i++) {
+            JSONObject tracker = eventTrackers.optJSONObject(i);
+            if (tracker == null || !isOmTracker(tracker)) {
+                continue;
+            }
+            JSONObject ext = tracker.optJSONObject("ext");
+            String url = resolveOptionalValue(tracker, "url", price, priceMacros);
+            String vendorKey = resolveOptionalValue(ext, "vendorKey", null, null);
+            String parameters = resolveOptionalValue(ext, "verification_parameters", price, priceMacros);
+            if (vendorKey == null || parameters == null) {
+                vendorKey = null;
+                parameters = null;
+            }
+            if (!isUsableScriptUrl(url) || hasUnsafeEscape(url) || hasUnsafeEscape(vendorKey) || hasUnsafeEscape(parameters)) {
+                // The URL from the bid: the resolved one may have the price in its path.
+                String loggedUrl = urlForLog(tracker.optString("url"));
+                LogUtil.warning(TAG, "Skipping unusable OM event tracker: " + vendorKey + ", " + loggedUrl);
+                continue;
+            }
+            verifications.add(new Verification(vendorKey, url, parameters));
+        }
+        return verifications.isEmpty() ? null : new AdVerifications(verifications);
+    }
+
+    /**
+     * OM SDK puts the URL into JavaScript as it is, so a URL with a quote, for example, would break the script.
+     *
+     * @return true for a valid http(s) URL with a host. iOS uses the same rule.
+     */
+    private static boolean isUsableScriptUrl(@Nullable String url) {
+        try {
+            // URI.getHost() is null for a host with an underscore, so the host comes from URL.
+            String host = new URL(url).getHost();
+            // Unlike URL, URI rejects characters and escapes that aren't valid.
+            String scheme = new URI(url).getScheme();
+            return !TextUtils.isEmpty(host) && ("https".equalsIgnoreCase(scheme) || "http".equalsIgnoreCase(scheme));
+        } catch (MalformedURLException | URISyntaxException e) {
+            return false;
+        }
+    }
+
+    private static boolean hasUnsafeEscape(@Nullable String value) {
+        return value != null && UNSAFE_ESCAPE.matcher(value).find();
+    }
+
+    /**
+     * @return the value with its price macros replaced, or null if it is blank (as on iOS) or isn't a JSON string.
+     */
+    @Nullable
+    private static String resolveOptionalValue(
+            @Nullable JSONObject object, @NonNull String key, @Nullable String price, @Nullable Map<String, MacrosModel> priceMacros
+    ) {
+        // Not optString(): it turns any other JSON value into a string.
+        Object value = object == null ? null : object.opt(key);
+        if (!(value instanceof String)) {
+            return null;
+        }
+        String resolved = resolveNativePrice((String) value, price, priceMacros);
+        return BLANK.matcher(resolved).matches() ? null : resolved;
+    }
+
+    /**
+     * @return the URL without its user info, query and fragment, because they may be private.
+     */
+    private static String urlForLog(@NonNull String url) {
+        return url.replaceFirst("(?s)[?#].*", "").replaceFirst("[^/]*@", "");
     }
 
     private static void parseEvents(
@@ -366,41 +505,80 @@ public class PrebidNativeAd {
 
     /**
      * This API is used to register the view for Ad Events (#onAdClicked(), #onAdImpression, #onAdExpired).
+     * <p>
+     * If the ad has Open Measurement verification scripts, they start measuring the container here, and stop
+     * when the container is registered for another ad, when its Activity is destroyed, or when it is garbage
+     * collected.
+     * <p>
+     * This method can be called on any thread. The impression tracking and the click listeners are always set up on
+     * the main thread, so after a call on another thread they may start to work a moment after this method returns.
      *
      * @param container      the native ad container used to track impression
      * @param clickableViews list of views that should handle click
      * @param listener must not contain any references to View, Activity, because it can be in memory for a long time.
      *                 Should be class implementation and not anonymous object.
      *                 If it is anonymous class it can produce memory leak.
-     * @return true if views registered successfully
+     * @return true if views registered successfully, false if there are no views or the ad has expired
      */
     public boolean registerView(View container, List<View> clickableViews, final PrebidNativeAdEventListener listener) {
         if (container == null || clickableViews == null || clickableViews.isEmpty()) {
             return false;
         }
-        if (!expired && container != null) {
-            this.listener = listener;
-            visibilityDetector = VisibilityDetector.create(container);
-            if (visibilityDetector == null) {
+        // The app may change its list before the main thread gets to this registration.
+        List<View> views = new ArrayList<>(clickableViews);
+        // Another thread may register the ad at the same time, so nothing of the ad changes here: the queue decides
+        // which registration is the last one, and that one sets everything.
+        synchronized (pendingRegistrations) {
+            if (expired) {
                 return false;
             }
+            pendingRegistrations.add(() -> applyRegistration(container, views, listener));
+        }
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            runPendingRegistrations();
+        } else {
+            new Handler(Looper.getMainLooper()).post(PrebidNativeAd::runPendingRegistrations);
+        }
+        return true;
+    }
 
-            createImpressionTrackers(container);
+    @MainThread
+    private static void runPendingRegistrations() {
+        Runnable registration;
+        while ((registration = pendingRegistrations.poll()) != null) {
+            registration.run();
+        }
+    }
 
-            registeredView = new WeakReference<>(container);
+    @MainThread
+    private void applyRegistration(View container, List<View> clickableViews, PrebidNativeAdEventListener listener) {
+        this.listener = listener;
+        registeredView = new WeakReference<>(container);
+        trackImpression(container);
+        setClickListeners(container, clickableViews, listener);
+    }
 
-            container.setOnClickListener(v -> handleClick(v, listener));
-
-            if (clickableViews != null && clickableViews.size() > 0) {
-                for (View views : clickableViews) {
-                    if (views != null) {
-                        views.setOnClickListener(v -> handleClick(v, listener));
-                    }
+    /**
+     * Makes the ad expired, so it can't be registered anymore. Only a live registered view keeps the ad, also if its
+     * registration still waits for the main thread. An ad that was never registered expires too.
+     *
+     * @return false if the ad is kept.
+     */
+    @MainThread
+    private boolean expire() {
+        while (true) {
+            runPendingRegistrations();
+            if (registeredView != null && registeredView.get() != null) {
+                return false;
+            }
+            synchronized (pendingRegistrations) {
+                // Another thread may have added a registration in the meantime.
+                if (pendingRegistrations.isEmpty()) {
+                    expired = true;
+                    return true;
                 }
             }
-            return true;
         }
-        return false;
     }
 
     private void createImpressionTrackers(View view) {
@@ -423,6 +601,37 @@ public class PrebidNativeAd {
                 }
             });
             impressionTrackers.add(impressionTracker);
+        }
+    }
+
+    /**
+     * Starts the OM session and then the visibility checks. The session goes first: it creates a WebView, which
+     * blocks the main thread, and the checks that wait for the thread then run all at once, so they would count
+     * time that hasn't passed. Nothing else runs on the main thread in between, so the image trackers and the OM
+     * impression count the same checks.
+     */
+    @MainThread
+    private void trackImpression(View container) {
+        NativeOmSession.register(container, omSession);
+
+        visibilityDetector = VisibilityDetector.create(container);
+        createImpressionTrackers(container);
+        if (omSession != null) {
+            omSession.watchImpression(visibilityDetector);
+        }
+    }
+
+    /**
+     * A click listener makes its view clickable. If the view is already laid out, Android allows that only on the
+     * main thread.
+     */
+    @MainThread
+    private void setClickListeners(View container, List<View> clickableViews, PrebidNativeAdEventListener listener) {
+        container.setOnClickListener(v -> handleClick(v, listener));
+        for (View view : clickableViews) {
+            if (view != null) {
+                view.setOnClickListener(v -> handleClick(v, listener));
+            }
         }
     }
 
@@ -497,14 +706,14 @@ public class PrebidNativeAd {
         @Override
         public void onCacheExpired() {
             LogUtil.error(TAG, "Cache expired");
-            WeakReference<View> weakReference = ad.registeredView;
-            // Only a live registered view keeps the ad; never-registered ads expire too.
-            if (weakReference != null && weakReference.get() != null) return;
+            if (!ad.expire()) return;
 
             if (ad.listener != null) {
                 ad.listener.onAdExpired();
             }
-            ad.expired = true;
+            if (ad.omSession != null) {
+                ad.omSession.finish();
+            }
             if (ad.visibilityDetector != null) {
                 ad.visibilityDetector.destroy();
                 ad.visibilityDetector = null;

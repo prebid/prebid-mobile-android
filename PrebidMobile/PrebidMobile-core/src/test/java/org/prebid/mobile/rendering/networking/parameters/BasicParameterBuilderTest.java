@@ -224,6 +224,8 @@ public class BasicParameterBuilderTest {
 
         Native nativeObj = imp.nativeObj;
         assertNotNull(nativeObj);
+        assertEquals("[7]", nativeObj.getJsonObject().getJSONArray("api").toString());
+        assertFalse(new JSONObject(nativeObj.getJsonObject().getString("request")).has("api"));
     }
 
     @Test

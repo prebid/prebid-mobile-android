@@ -141,7 +141,24 @@ public class OmAdSessionManagerTest {
         );
 
         assertEquals(1, countLogs(LogUtil.DEBUG, "Using jsResource"));
-        assertEquals(1, countLogs(LogUtil.DEBUG, "Using jsResource: " + SCRIPT_URL));
+        assertEquals(1, countLogs(LogUtil.DEBUG, "Using jsResource: doubleverify.com-omid"));
+    }
+
+    @Test
+    public void createVerificationScriptResources_logsNoPrivateValues() throws Exception {
+        createResources(
+            verification("one.com-omid", "https://user:password@one.example:8443/7.31/omid.js?token=1#secret", "secret=1"),
+            verification("two.com-omid", "https://user:pass@word@two.example/omid.js?token=1#secret", "secret=1"),
+            verification("broken.com-omid", "//user:password@broken.example/7.31/omid.js?token=1#secret", "secret=1")
+        );
+
+        assertEquals(1, countLogs(LogUtil.DEBUG, "Using jsResource: one.com-omid, https://one.example"));
+        assertEquals(1, countLogs(LogUtil.ERROR, "Skipping OM verification script: broken.com-omid"));
+        for (int priority = LogUtil.VERBOSE; priority <= LogUtil.ASSERT; priority++) {
+            for (String secret : Arrays.asList("user", "password", "token", "secret", "7.31")) {
+                assertEquals(secret, 0, countLogs(priority, secret));
+            }
+        }
     }
 
     @Test
@@ -258,6 +275,36 @@ public class OmAdSessionManagerTest {
         assertFalse(isMeasurementSkipped());
         assertEquals(1, countLogs(LogUtil.ERROR, "Failed to registerImpression"));
     }
+
+    // endregion
+
+    // region initNativeDisplayAdSession
+
+    @Test
+    public void initNativeDisplayAdSession_withoutUsableScripts_skipsMeasurementWithDebugLog() throws Exception {
+        assertFalse(omAdSessionManager.initNativeDisplayAdSession(null, null));
+        assertFalse(omAdSessionManager.initNativeDisplayAdSession(new AdVerifications(new ArrayList<>()), null));
+
+        assertTrue(isMeasurementSkipped());
+        assertNull(WhiteBox.getInternalState(omAdSessionManager, "adSession"));
+        assertEquals(2, countLogs(LogUtil.DEBUG, "No usable verification scripts in the native ad"));
+        assertNoErrors();
+    }
+
+    @Test
+    public void initNativeDisplayAdSession_onlyMalformedUrls_skipsMeasurement() throws Exception {
+        AdVerifications adVerifications = new AdVerifications(new ArrayList<>(Arrays.asList(
+            new Verification("broken.com-omid", "not a url", "p=1"),
+            new Verification("missing.com-omid", null, "p=2")
+        )));
+
+        assertFalse(omAdSessionManager.initNativeDisplayAdSession(adVerifications, null));
+
+        assertTrue(isMeasurementSkipped());
+        assertEquals(2, countLogs(LogUtil.ERROR, "Skipping OM verification script"));
+    }
+
+    // Sessions with usable scripts are tested with the real OM SDK in NativeOmSessionTest.
 
     // endregion
 

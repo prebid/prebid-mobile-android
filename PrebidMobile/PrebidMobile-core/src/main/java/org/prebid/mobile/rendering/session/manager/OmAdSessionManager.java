@@ -23,6 +23,7 @@ import android.view.View;
 import android.webkit.WebView;
 
 import androidx.annotation.Nullable;
+import androidx.annotation.RestrictTo;
 
 import com.iab.omid.library.prebidorg.Omid;
 import com.iab.omid.library.prebidorg.ScriptInjector;
@@ -59,7 +60,7 @@ import java.util.List;
 
 /**
  * OmAdSessionManager is an implementation of Open Measurement used to track
- * web and native video ad events.
+ * web, native video and native display ad events.
  */
 public class OmAdSessionManager {
 
@@ -74,7 +75,7 @@ public class OmAdSessionManager {
 
     private Partner partner;
     private AdSession adSession;
-    // Set when a video ad carries no verification scripts: measurement is skipped on purpose.
+    // Set when an ad carries no verification scripts: measurement is skipped on purpose.
     private boolean measurementSkipped;
 
     private OmAdSessionManager(JSLibraryManager instance) {
@@ -149,6 +150,39 @@ public class OmAdSessionManager {
         initAdSession(adSessionConfiguration, adSessionContext);
         initAdEvents();
         initMediaAdEvents();
+    }
+
+    /**
+     * Initializes a native display AdSession: for an ad that the app draws with its own views.
+     * <p>
+     * The impression type is {@link ImpressionType#VIEWABLE}, so {@link #registerImpression()} must be called
+     * once at least 50% of the ad has been visible for one second, which is what OM SDK defines as viewable
+     * for display ads. There is no media, so there is no media events owner.
+     * <p>
+     * Not part of the public API contract.
+     *
+     * @param adVerifications verification scripts of the ad.
+     * @return true if there is a session to start. False if the ad has no usable script or the session can't
+     * be created. Call {@link #stopAdSession()} then too, because the session may exist without its events.
+     */
+    @RestrictTo(RestrictTo.Scope.LIBRARY)
+    public boolean initNativeDisplayAdSession(@Nullable AdVerifications adVerifications, @Nullable String contentUrl) {
+        List<VerificationScriptResource> verificationScriptResources = createVerificationScriptResources(adVerifications);
+        if (verificationScriptResources == null || verificationScriptResources.isEmpty()) {
+            LogUtil.debug(TAG, "No usable verification scripts in the native ad. Skipping Open Measurement session.");
+            measurementSkipped = true;
+            return false;
+        }
+        measurementSkipped = false;
+
+        AdSessionConfiguration adSessionConfiguration = createAdSessionConfiguration(CreativeType.NATIVE_DISPLAY,
+                                                                                     ImpressionType.VIEWABLE,
+                                                                                     Owner.NATIVE,
+                                                                                     Owner.NONE);
+        AdSessionContext adSessionContext = createAdSessionContext(verificationScriptResources, contentUrl);
+        initAdSession(adSessionConfiguration, adSessionContext);
+        initAdEvents();
+        return adSession != null && adEvents != null;
     }
 
     /**
@@ -563,10 +597,13 @@ public class OmAdSessionManager {
                     verificationScriptResources.add(
                         VerificationScriptResource.createVerificationScriptResourceWithParameters(vendorKey, url, params));
                 }
-                LogUtil.debug(TAG, "Using jsResource: " + verification.getJsResource());
+                // Not the whole URL: it may have private values, such as a token or the price.
+                LogUtil.debug(TAG, "Using jsResource: " + vendorKey + ", " + url.getProtocol() + "://" + url.getHost());
             }
             catch (MalformedURLException | IllegalArgumentException e) {
-                LogUtil.error(TAG, "Skipping OM verification script: " + e.getMessage());
+                // The message of MalformedURLException has the URL.
+                String reason = e instanceof MalformedURLException ? "malformed URL" : e.getMessage();
+                LogUtil.error(TAG, "Skipping OM verification script: " + verification.getVendor() + ", " + reason);
             }
         }
 

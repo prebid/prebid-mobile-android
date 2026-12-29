@@ -16,6 +16,9 @@
 
 package org.prebid.mobile.rendering.video.vast;
 
+import androidx.annotation.Nullable;
+import androidx.annotation.RestrictTo;
+
 import org.xmlpull.v1.XmlPullParser;
 import org.xmlpull.v1.XmlPullParserException;
 
@@ -53,6 +56,17 @@ public class Verification extends VASTParserBase {
                 skip(p);
             }
         }
+    }
+
+    /**
+     * For a verification script that doesn't come from VAST, such as an OM event tracker of a native ad. Not part
+     * of the public API contract.
+     */
+    @RestrictTo(RestrictTo.Scope.LIBRARY)
+    public Verification(@Nullable String vendor, @Nullable String jsResource, @Nullable String verificationParameters) {
+        this.vendor = vendor;
+        this.jsResource = jsResource;
+        this.verificationParameters = verificationParameters;
     }
 
     public String getVendor() {

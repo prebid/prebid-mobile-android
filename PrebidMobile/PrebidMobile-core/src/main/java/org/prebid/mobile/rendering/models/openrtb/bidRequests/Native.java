@@ -13,17 +13,20 @@ import java.util.List;
 
 public class Native extends BaseBid {
 
+    // OMID-1 (OpenRTB 2.x, List 5.6): PrebidNativeAd runs the OM verification scripts of the ad.
+    private static final int API_OPEN_MEASUREMENT = 7;
+
     private JSONObject request;
     private Ext ext;
 
     // Won't be implemented in 1.1
-    private int[] api;
     private int[] battr;
 
     public JSONObject getJsonObject() throws JSONException {
         JSONObject jsonObject = new JSONObject();
         jsonObject.put("request", request.toString());
         jsonObject.put("ver", PrebidMobile.NATIVE_VERSION);
+        jsonObject.put("api", new JSONArray().put(API_OPEN_MEASUREMENT));
         jsonObject.putOpt("ext", ext != null ? ext.getJsonObject() : null);
         return jsonObject;
     }

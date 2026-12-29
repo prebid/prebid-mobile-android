@@ -73,7 +73,8 @@ class AppLovinMaxNativeActivity : BaseAdActivity() {
         nativeAdUnit.setPlacementType(NativeAdUnit.PLACEMENTTYPE.CONTENT_FEED)
         nativeAdUnit.setContextSubType(NativeAdUnit.CONTEXTSUBTYPE.GENERAL_SOCIAL)
 
-        // Image pixels only: in-app native ads (PrebidNativeAd) don't execute JS trackers.
+        // Image pixels only. The only JS trackers that in-app native ads (PrebidNativeAd) execute are Open Measurement
+        // verification scripts: event 555, method 2 (JS).
         val methods: ArrayList<NativeEventTracker.EVENT_TRACKING_METHOD> = ArrayList()
         methods.add(NativeEventTracker.EVENT_TRACKING_METHOD.IMAGE)
         try {

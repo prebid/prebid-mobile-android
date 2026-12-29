@@ -144,7 +144,8 @@ public class GamOriginalApiNativeInApp extends BaseAdActivity {
         adUnit.setPlacementType(NativeAdUnit.PLACEMENTTYPE.CONTENT_FEED);
         adUnit.setContextSubType(NativeAdUnit.CONTEXTSUBTYPE.GENERAL_SOCIAL);
 
-        // Image pixels only: in-app native ads (PrebidNativeAd) don't execute JS trackers.
+        // Image pixels only. The only JS trackers that in-app native ads (PrebidNativeAd) execute are Open Measurement
+        // verification scripts: event 555, method 2 (JS).
         ArrayList<NativeEventTracker.EVENT_TRACKING_METHOD> methods = new ArrayList<>();
         methods.add(NativeEventTracker.EVENT_TRACKING_METHOD.IMAGE);
         try {
