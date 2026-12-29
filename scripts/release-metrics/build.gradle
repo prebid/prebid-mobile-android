@@ -18,7 +18,10 @@ android {
     flavorDimensions 'sdk'
     productFlavors {
         baseline { dimension 'sdk' }
-        core { dimension 'sdk' }
+        core {
+            dimension 'sdk'
+            proguardFile 'ad-formats.pro'
+        }
     }
 
     buildTypes {

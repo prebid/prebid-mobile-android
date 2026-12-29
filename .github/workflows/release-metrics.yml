@@ -2,20 +2,27 @@ name: Android release measurements
 
 on:
   release:
-    types: [published]
+    # Sent for a new stable release and for a prerelease that becomes stable.
+    types: [released]
   workflow_dispatch:
   pull_request:
     paths:
       - '.github/workflows/release-metrics.yml'
       - 'scripts/release-metrics/**'
       - 'settings.gradle'
+      - 'build.gradle'
+      - 'gradle.properties'
+      - 'gradle/**'
+      - 'PrebidMobile/android.gradle'
+      - 'PrebidMobile/PrebidMobile-core/build.gradle'
+      - 'PrebidMobile/PrebidMobile-core/proguard-rules.pro'
+      - 'PrebidMobile/omsdk-android/**'
 
 permissions:
   contents: read
 
 jobs:
   measure:
-    if: github.event_name != 'release' || !github.event.release.prerelease
     runs-on: ubuntu-latest
     timeout-minutes: 30
     outputs:
