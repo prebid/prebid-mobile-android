@@ -130,7 +130,7 @@ public class MainThreadJSInterfaceTest {
         doAnswer(invocation -> {
             delegateLooper.set(Looper.myLooper());
             return null;
-        }).when(mockDelegate).open("url");
+        }).when(mockDelegate).openByAd("url");
         MainThreadJSInterface jsInterface = new MainThreadJSInterface(mockDelegate);
 
         runOnBackgroundThread(() -> {
@@ -139,19 +139,19 @@ public class MainThreadJSInterfaceTest {
             return null;
         }).get(LONG_TIMEOUT_MS, TimeUnit.MILLISECONDS);
 
-        verify(mockDelegate, never()).open("url");
+        verify(mockDelegate, never()).openByAd("url");
 
         shadowOf(Looper.getMainLooper()).idle();
 
         InOrder inOrder = inOrder(mockDelegate);
-        inOrder.verify(mockDelegate).open("url");
+        inOrder.verify(mockDelegate).openByAd("url");
         inOrder.verify(mockDelegate).close();
         assertEquals(Looper.getMainLooper(), delegateLooper.get());
     }
 
     @Test
     public void commandThatThrows_CompletesNativeCallInsteadOfCrashing() {
-        doThrow(new IllegalStateException("test")).when(mockDelegate).open("url");
+        doThrow(new IllegalStateException("test")).when(mockDelegate).openByAd("url");
         MainThreadJSInterface jsInterface = new MainThreadJSInterface(mockDelegate);
 
         jsInterface.open("url");
