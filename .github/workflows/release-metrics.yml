@@ -1,0 +1,87 @@
+name: Android release measurements
+
+on:
+  release:
+    # Sent for a new stable release and for a prerelease that becomes stable.
+    types: [released]
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/release-metrics.yml'
+      - 'scripts/release-metrics/**'
+      - 'settings.gradle'
+      - 'build.gradle'
+      - 'gradle.properties'
+      - 'gradle/**'
+      - 'PrebidMobile/android.gradle'
+      - 'PrebidMobile/PrebidMobile-core/build.gradle'
+      - 'PrebidMobile/PrebidMobile-core/proguard-rules.pro'
+      - 'PrebidMobile/omsdk-android/**'
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      report: ${{ steps.report.outputs.report }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-34 build-tools;35.0.1'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Check measurement and release note handling
+        run: python3 -B -m unittest discover -s scripts/release-metrics
+      - name: Build both R8 Release APKs
+        run: ./gradlew -PreleaseMetrics :releaseMetrics:assembleRelease
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Measure SDK startup
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          RELEASE_VERSION: ${{ github.event.release.tag_name }}
+        with:
+          api-level: 33
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          script: python3 scripts/release-metrics/measure.py "$RELEASE_VERSION" > report.md
+      - name: Preview measurements
+        id: report
+        run: |
+          test -s report.md
+          cat report.md >> "$GITHUB_STEP_SUMMARY"
+          {
+            echo 'report<<END_REPORT'
+            cat report.md
+            echo 'END_REPORT'
+          } >> "$GITHUB_OUTPUT"
+
+  publish:
+    if: github.event_name == 'release'
+    needs: measure
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Update the measurements in the published release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_ID: ${{ github.event.release.id }}
+          REPORT: ${{ needs.measure.outputs.report }}
+        run: python3 scripts/release-metrics/update_notes.py

@@ -1,0 +1,39 @@
+apply plugin: 'com.android.application'
+
+android {
+    namespace 'org.prebid.metrics'
+    compileSdk rootProject.prebidSdkCompileVersion
+    buildToolsVersion rootProject.prebidSdkBuildToolsVersion
+
+    defaultConfig {
+        minSdk 24
+        targetSdk rootProject.prebidSdkTargetVersion
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    flavorDimensions 'sdk'
+    productFlavors {
+        baseline { dimension 'sdk' }
+        core {
+            dimension 'sdk'
+            proguardFile 'ad-formats.pro'
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
+            signingConfig signingConfigs.debug
+        }
+    }
+}
+
+dependencies {
+    coreImplementation project(':PrebidMobile-core')
+}
