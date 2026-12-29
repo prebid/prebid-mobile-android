@@ -42,7 +42,9 @@ public class MraidEnv {
 
     static String getStringPropertyWithSeparator(String propertyName, String propertyValue) {
         String separator = ",";
-        return String.format("%s: \"%s\"%s", propertyName, propertyValue, separator);
+        // MRAID 3.0 (3.1.2): a missing value is an empty string. Without this the ad would get the text "null".
+        String value = propertyValue == null ? "" : propertyValue;
+        return String.format("%s: \"%s\"%s", propertyName, value, separator);
     }
 
     static String getBooleanPropertyWithSeparator(String propertyName, boolean propertyValue, String separator) {
