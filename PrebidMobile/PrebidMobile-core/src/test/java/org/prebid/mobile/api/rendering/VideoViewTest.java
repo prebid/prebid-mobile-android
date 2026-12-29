@@ -178,6 +178,15 @@ public class VideoViewTest {
     }
 
     @Test
+    public void setAutoPlay_ChangesAutoDisplayOfAdViewManager() {
+        videoView.setAutoPlay(false);
+        verify(mockAdViewManager).setAutoDisplayEnabled(false);
+
+        videoView.setAutoPlay(true);
+        verify(mockAdViewManager).setAutoDisplayEnabled(true);
+    }
+
+    @Test
     public void setAutoPlayEnabled_DoNothing() {
         videoView.setAutoPlay(true);
 
@@ -300,6 +309,7 @@ public class VideoViewTest {
     public void handleWindowFocusChange_autoPlayEnabled_DoNothing() {
         changeVideoViewState(PLAYING);
         videoView.setAutoPlay(true);
+        reset(mockAdViewManager);
         videoView.handleWindowFocusChange(false);
 
         changeVideoViewState(PAUSED_AUTO);

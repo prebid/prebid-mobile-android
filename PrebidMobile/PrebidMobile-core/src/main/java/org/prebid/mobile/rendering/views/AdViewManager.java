@@ -21,6 +21,9 @@ import android.os.Build;
 import android.util.Log;
 import android.view.View;
 import android.view.ViewGroup;
+
+import androidx.annotation.RestrictTo;
+
 import org.prebid.mobile.LogUtil;
 import org.prebid.mobile.api.data.AdFormat;
 import org.prebid.mobile.api.exceptions.AdException;
@@ -52,6 +55,8 @@ public class AdViewManager implements CreativeViewListener, TransactionManagerLi
     private static final String TAG = AdViewManager.class.getSimpleName();
 
     private boolean builtInVideoFirstStart = true;
+    private boolean autoDisplayEnabled = true;
+    private boolean displayRequestedOnLoad;
 
     private final InterstitialManager interstitialManager;
 
@@ -221,7 +226,25 @@ public class AdViewManager implements CreativeViewListener, TransactionManagerLi
             builtInVideoFirstStart = false;
             result = result || adConfiguration.isBuiltInVideo();
         }
-        return result;
+        return autoDisplayEnabled && result;
+    }
+
+    /**
+     * When disabled, a loaded creative is displayed only by {@link #show()}, never by this class on its own.
+     */
+    @RestrictTo(RestrictTo.Scope.LIBRARY)
+    public void setAutoDisplayEnabled(boolean enabled) {
+        autoDisplayEnabled = enabled;
+    }
+
+    /**
+     * Displays the creative that is being loaded, also when auto display is disabled. To be called from
+     * {@link AdViewManagerListener#adLoaded}, where {@link #show()} would display the creative before its load
+     * is tracked, and once more when auto display is enabled.
+     */
+    @RestrictTo(RestrictTo.Scope.LIBRARY)
+    public void requestDisplayOnLoad() {
+        displayRequestedOnLoad = true;
     }
 
     public void destroy() {
@@ -445,7 +468,9 @@ public class AdViewManager implements CreativeViewListener, TransactionManagerLi
     private void handleAutoDisplay() {
         // This should cover all cases. If we don't have a delegate we're in a bad state.
         // If an ad is displaying or we are not to autodisplay, don't show. Otherwise do.
-        if (adViewListener != null && (currentCreative != null && isAutoDisplayOnLoad())) {
+        boolean displayRequested = displayRequestedOnLoad;
+        displayRequestedOnLoad = false;
+        if (adViewListener != null && (currentCreative != null && (isAutoDisplayOnLoad() || displayRequested))) {
             show();
         } else {
             LogUtil.debug(TAG, "Ad will be displayed when show is called");

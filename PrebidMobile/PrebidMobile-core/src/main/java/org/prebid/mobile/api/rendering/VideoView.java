@@ -59,15 +59,27 @@ public class VideoView extends BaseAdView {
     private boolean enableVideoPlayerClick;
     private boolean enableAutoPlay = true;
 
+    private boolean isNotifyingLoaded;
+    private boolean isPlayRequestedOnLoaded;
+
     //region ========== Listener Area
 
     private final AdViewManagerListener onAdViewManagerListener = new AdViewManagerListener() {
         @Override
         public void adLoaded(final AdDetails adDetails) {
-            listener.onLoaded(VideoView.this, adDetails);
+            // Before the callback, which may start, destroy or replace the ad.
             changeState(State.PLAYBACK_NOT_STARTED);
+            notifyLoaded(adDetails);
+            if (!canPlay()) {
+                return;
+            }
+
             if (enableAutoPlay) {
                 startVisibilityTracking();
+            }
+            if (isPlayRequestedOnLoaded) {
+                changeState(State.PLAYING);
+                adViewManager.requestDisplayOnLoad();
             }
         }
 
@@ -162,6 +174,9 @@ public class VideoView extends BaseAdView {
     public void destroy() {
         super.destroy();
         stopVisibilityTracking();
+        // The ad may be destroyed in onLoaded(), right before it is displayed.
+        changeState(State.UNDEFINED);
+        adViewManager.setAutoDisplayEnabled(false);
 
         // if (videoDialog != null) {
         //     videoDialog.hide();
@@ -186,8 +201,13 @@ public class VideoView extends BaseAdView {
         enableVideoPlayerClick = enable;
     }
 
+    /**
+     * Enabled by default: the video starts on its own, and is paused and resumed as the view leaves and
+     * enters the screen. When disabled before the ad is loaded, the video doesn't start until {@link #play()}.
+     */
     public void setAutoPlay(boolean enable) {
         enableAutoPlay = enable;
+        adViewManager.setAutoDisplayEnabled(enable);
 
         if (!enable) {
             stopVisibilityTracking();
@@ -195,6 +215,7 @@ public class VideoView extends BaseAdView {
     }
 
     public void pause() {
+        isPlayRequestedOnLoaded = false;
         if (!canPause()) {
             LogUtil.debug(TAG, "pause() can't pause " + videoViewState);
             return;
@@ -214,9 +235,18 @@ public class VideoView extends BaseAdView {
         adViewManager.resume();
     }
 
+    /**
+     * Starts the loaded video. When called in {@link VideoViewListener#onLoaded}, the video starts right after
+     * the callback.
+     */
     public void play() {
         if (!canPlay()) {
             LogUtil.debug(TAG, "play() can't play " + videoViewState);
+            return;
+        }
+
+        if (isNotifyingLoaded) {
+            isPlayRequestedOnLoaded = true;
             return;
         }
 
@@ -263,6 +293,16 @@ public class VideoView extends BaseAdView {
     @Override
     public void notifyErrorListeners(final AdException adException) {
         listener.onLoadFailed(VideoView.this, adException);
+    }
+
+    private void notifyLoaded(AdDetails adDetails) {
+        isPlayRequestedOnLoaded = false;
+        isNotifyingLoaded = true;
+        try {
+            listener.onLoaded(this, adDetails);
+        } finally {
+            isNotifyingLoaded = false;
+        }
     }
 
     private void prepareAdConfiguration(AdUnitConfiguration adUnitConfiguration) {
