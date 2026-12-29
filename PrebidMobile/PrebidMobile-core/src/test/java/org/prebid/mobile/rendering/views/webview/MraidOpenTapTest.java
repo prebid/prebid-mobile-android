@@ -16,6 +16,7 @@
 
 package org.prebid.mobile.rendering.views.webview;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
@@ -35,6 +36,7 @@ import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
+import org.prebid.mobile.LogUtil;
 import org.prebid.mobile.reflection.sdk.ManagersResolverReflection;
 import org.prebid.mobile.rendering.listeners.CreativeViewListener;
 import org.prebid.mobile.rendering.models.CreativeModel;
@@ -45,9 +47,12 @@ import org.prebid.mobile.rendering.session.manager.OmAdSessionManager;
 import org.prebid.mobile.rendering.views.interstitial.InterstitialManager;
 import org.prebid.mobile.rendering.views.webview.mraid.JSInterface;
 import org.prebid.mobile.test.utils.WhiteBox;
+import org.prebid.mobile.testutils.RecordingLogger;
 import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.annotation.Config;
+
+import java.util.List;
 
 /**
  * Calls the "jsBridge" object the way mraid.js does, on the real web views of an ad.
@@ -97,6 +102,26 @@ public class MraidOpenTapTest {
         openByAd(webView);
 
         verifyOpened(0);
+    }
+
+    @Test
+    public void openByAd_withoutTap_doesNotLogTheUrl() {
+        WebViewBase webView = loadAd();
+        RecordingLogger logger = new RecordingLogger(LogUtil.VERBOSE).install();
+
+        try {
+            openByAd(webView, "https://name:password@example.com:8443/secret-path?key=secret-query#secret-fragment");
+        } finally {
+            logger.uninstall();
+        }
+
+        List<String> warnings = logger.getMessages(LogUtil.WARN);
+        assertEquals(warnings.toString(), 1, warnings.size());
+        for (String message : logger.getMessages()) {
+            for (String part : new String[]{"password", "example.com", "8443", "secret"}) {
+                assertFalse(message, message.contains(part));
+            }
+        }
     }
 
     @Test
@@ -186,7 +211,11 @@ public class MraidOpenTapTest {
     }
 
     private void openByAd(WebViewBase webView) {
-        ((JSInterface) shadowOf(webView).getJavascriptInterface("jsBridge")).open(URL);
+        openByAd(webView, URL);
+    }
+
+    private void openByAd(WebViewBase webView, String url) {
+        ((JSInterface) shadowOf(webView).getJavascriptInterface("jsBridge")).open(url);
         shadowOf(Looper.getMainLooper()).idle();
     }
 

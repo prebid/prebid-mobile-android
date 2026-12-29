@@ -265,7 +265,8 @@ public class BaseJSInterface implements JSInterface {
      */
     void openByAd(String url) {
         if (!adBaseView.isClicked()) {
-            LogUtil.warning(TAG, "The user hasn't tapped the ad. mraid.open() is blocked for: " + url);
+            // No URL in the message: its query can hold user data.
+            LogUtil.warning(TAG, "mraid.open() is blocked: the user hasn't tapped the ad");
             onError("open() needs a tap by the user", ACTION_OPEN);
             jsExecutor.executeNativeCallComplete();
             return;
