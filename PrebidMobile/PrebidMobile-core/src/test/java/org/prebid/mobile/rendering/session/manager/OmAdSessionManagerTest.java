@@ -18,22 +18,26 @@ package org.prebid.mobile.rendering.session.manager;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.anyFloat;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import org.prebid.mobile.LogUtil;
+import org.prebid.mobile.rendering.sdk.JSLibraryManager;
 import org.prebid.mobile.rendering.video.VideoAdEvent;
 import org.prebid.mobile.rendering.video.vast.AdVerifications;
 import org.prebid.mobile.rendering.video.vast.Verification;
 import org.prebid.mobile.test.utils.WhiteBox;
 import org.prebid.mobile.testutils.RecordingLogger;
+import com.iab.omid.library.prebidorg.Omid;
 import com.iab.omid.library.prebidorg.adsession.VerificationScriptResource;
 import com.iab.omid.library.prebidorg.adsession.media.MediaEvents;
 
@@ -41,6 +45,7 @@ import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
+import org.mockito.MockedStatic;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.annotation.Config;
 
@@ -67,7 +72,7 @@ public class OmAdSessionManagerTest {
 
         // createNewInstance() requires an activated OM SDK; the paths under test do not use the JS library.
         Constructor<OmAdSessionManager> constructor =
-            OmAdSessionManager.class.getDeclaredConstructor(org.prebid.mobile.rendering.sdk.JSLibraryManager.class);
+            OmAdSessionManager.class.getDeclaredConstructor(JSLibraryManager.class);
         constructor.setAccessible(true);
         omAdSessionManager = constructor.newInstance((Object) null);
     }
@@ -76,6 +81,26 @@ public class OmAdSessionManagerTest {
     public void tearDown() {
         logger.uninstall();
     }
+
+    // region createNewInstance
+
+    @Test
+    public void createNewInstance_withoutServiceScript_returnsNull() {
+        // An empty script would be injected as an empty <script> tag, and the session would measure nothing.
+        assertNull(createNewInstanceWithScript(""));
+        assertNull(createNewInstanceWithScript(null));
+
+        assertEquals(2, countLogs(LogUtil.ERROR, "The OM SDK service script isn't loaded"));
+    }
+
+    @Test
+    public void createNewInstance_withServiceScript_returnsInstance() {
+        assertNotNull(createNewInstanceWithScript("var omidGlobal;"));
+
+        assertNoErrors();
+    }
+
+    // endregion
 
     // region createVerificationScriptResources
 
@@ -310,6 +335,17 @@ public class OmAdSessionManagerTest {
     }
 
     // endregion
+
+    private OmAdSessionManager createNewInstanceWithScript(String script) {
+        JSLibraryManager jsLibraryManager = mock(JSLibraryManager.class);
+        when(jsLibraryManager.getOMSDKScript()).thenReturn(script);
+
+        // Only for this call: a real activation would stay on for the other tests in the process.
+        try (MockedStatic<Omid> omid = mockStatic(Omid.class)) {
+            omid.when(Omid::isActive).thenReturn(true);
+            return OmAdSessionManager.createNewInstance(jsLibraryManager);
+        }
+    }
 
     private MediaEvents createRealMediaEvents() throws Exception {
         // MediaEvents.createMediaEvents() requires an activated OM SDK. The argument checks in start() run before

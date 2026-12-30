@@ -170,28 +170,6 @@ for n in ${!modules[@]}; do
 done
 
 
-if [ "$1" != "-nojar" ]; then
-  ### omsdk
-  echo -e "\n"
-  echoX "Assembling omsdk"
-
-  mkdir $TEMPDIR
-  cd $TEMPDIR
-  mkdir output
-  cd output
-  cp -a "$BASEDIR/PrebidMobile/omsdk-android/omsdk-android-1.4.1.aar" "$TEMPDIR/output"
-  unzip -q -o omsdk-android-1.4.1.aar
-  # Delete all files instead classes.jar
-  find . ! -name 'classes.jar' -type f -exec rm -f {} +
-  unzip -q -o classes.jar
-  rm classes.jar
-
-  jar cf omsdk.jar com*
-  mv omsdk.jar $OUTDIR
-  cd $LIBDIR
-  rm -r $TEMPDIR
-fi
-
 #######
 # End
 #######
