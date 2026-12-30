@@ -47,7 +47,7 @@ final class BundledOpenMeasurementScript {
     static final String ASSET_PATH = "org.prebid.mobile/omsdk-v1.js";
 
     /**
-     * The script reports its version as, for example, {@code serviceVersion:'1.6.14-iab699'}.
+     * The script reports its version as, for example, {@code serviceVersion:'1.6.15-iab715'}.
      */
     private static final Pattern SERVICE_VERSION = Pattern.compile("serviceVersion['\"]?\\s*:\\s*['\"]([^'\"]+)['\"]");
 
@@ -104,8 +104,8 @@ final class BundledOpenMeasurementScript {
     }
 
     /**
-     * Drops the suffix each part of OM SDK adds to the release: {@code 1.6.14-Prebidorg} for the native SDK,
-     * {@code 1.6.14-iab699} for the script.
+     * Drops the suffix each part of OM SDK adds to the release: {@code 1.6.15-Prebidorg} for the native SDK,
+     * {@code 1.6.15-iab715} for the script.
      */
     @VisibleForTesting
     static String releaseVersion(String version) {

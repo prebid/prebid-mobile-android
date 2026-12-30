@@ -20,7 +20,7 @@ import java.nio.charset.StandardCharsets;
 @RunWith(RobolectricTestRunner.class)
 public class BundledOpenMeasurementScriptTest {
 
-    private static final String NATIVE_VERSION = "1.6.14-Prebidorg";
+    private static final String NATIVE_VERSION = "1.6.15-Prebidorg";
 
     @Test
     public void load_realBundledAsset_returnsScript() {
@@ -46,21 +46,21 @@ public class BundledOpenMeasurementScriptTest {
 
     @Test
     public void releaseVersion_dropsSuffix() {
-        assertEquals("1.6.14", BundledOpenMeasurementScript.releaseVersion("1.6.14-Prebidorg"));
-        assertEquals("1.6.14", BundledOpenMeasurementScript.releaseVersion("1.6.14-iab699"));
-        assertEquals("1.6.14", BundledOpenMeasurementScript.releaseVersion("1.6.14"));
+        assertEquals("1.6.15", BundledOpenMeasurementScript.releaseVersion("1.6.15-Prebidorg"));
+        assertEquals("1.6.15", BundledOpenMeasurementScript.releaseVersion("1.6.15-iab715"));
+        assertEquals("1.6.15", BundledOpenMeasurementScript.releaseVersion("1.6.15"));
     }
 
     @Test
     public void findServiceVersion_readsEitherQuote() {
-        assertEquals("1.6.14-iab699", BundledOpenMeasurementScript.findServiceVersion("a={serviceVersion:'1.6.14-iab699'}"));
-        assertEquals("1.6.14-iab699", BundledOpenMeasurementScript.findServiceVersion("a={\"serviceVersion\": \"1.6.14-iab699\"}"));
-        assertNull(BundledOpenMeasurementScript.findServiceVersion("a={version:'1.6.14-iab699'}"));
+        assertEquals("1.6.15-iab715", BundledOpenMeasurementScript.findServiceVersion("a={serviceVersion:'1.6.15-iab715'}"));
+        assertEquals("1.6.15-iab715", BundledOpenMeasurementScript.findServiceVersion("a={\"serviceVersion\": \"1.6.15-iab715\"}"));
+        assertNull(BundledOpenMeasurementScript.findServiceVersion("a={version:'1.6.15-iab715'}"));
     }
 
     @Test
     public void load_matchingScript_returnsIt() {
-        String script = "var a={serviceVersion:'1.6.14-iab699'};";
+        String script = "var a={serviceVersion:'1.6.15-iab715'};";
 
         assertEquals(script, load(script));
     }
@@ -87,7 +87,7 @@ public class BundledOpenMeasurementScriptTest {
     public void load_scriptForAnotherRelease_returnsNull() {
         assertNull(load("var a={serviceVersion:'1.6.13-iab688'};"));
         assertNull(load("var a={serviceVersion:'1.6.1-iab100'};"));
-        assertNull(load("var a={serviceVersion:'1.6.140-iab100'};"));
+        assertNull(load("var a={serviceVersion:'1.6.150-iab100'};"));
     }
 
     @Test

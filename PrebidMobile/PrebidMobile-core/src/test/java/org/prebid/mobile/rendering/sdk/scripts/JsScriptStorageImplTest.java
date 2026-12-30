@@ -23,7 +23,7 @@ import java.io.IOException;
 public class JsScriptStorageImplTest {
 
     private static final String LEGACY_OM_PATH = "PBMJSLibraries/omsdk.js";
-    private static final String VERSIONED_OM_PATH = "PBMJSLibraries/omsdk-1.6.14.js";
+    private static final String VERSIONED_OM_PATH = "PBMJSLibraries/omsdk-1.6.15.js";
     private static final String OTHER_VERSIONED_OM_PATH = "PBMJSLibraries/omsdk-1.4.1.js";
     private static final String MRAID_PATH = JsScriptData.mraidData.getPath();
 
@@ -121,12 +121,12 @@ public class JsScriptStorageImplTest {
     @Test
     public void isCachedOpenMeasurementScript_matchesOnlyOMSDKScriptNames() {
         assertTrue(JsScriptData.isCachedOpenMeasurementScript("omsdk.js"));
-        assertTrue(JsScriptData.isCachedOpenMeasurementScript("omsdk-1.6.14.js"));
+        assertTrue(JsScriptData.isCachedOpenMeasurementScript("omsdk-1.6.15.js"));
         assertTrue(JsScriptData.isCachedOpenMeasurementScript("omsdk-2.js"));
         assertFalse(JsScriptData.isCachedOpenMeasurementScript("mraid.js"));
         assertFalse(JsScriptData.isCachedOpenMeasurementScript("omsdk-.js"));
         assertFalse(JsScriptData.isCachedOpenMeasurementScript("omsdk-custom.js"));
-        assertFalse(JsScriptData.isCachedOpenMeasurementScript("omsdk-1.6.14.js.tmp"));
+        assertFalse(JsScriptData.isCachedOpenMeasurementScript("omsdk-1.6.15.js.tmp"));
         assertFalse(JsScriptData.isCachedOpenMeasurementScript("omsdk_v1.js"));
     }
 

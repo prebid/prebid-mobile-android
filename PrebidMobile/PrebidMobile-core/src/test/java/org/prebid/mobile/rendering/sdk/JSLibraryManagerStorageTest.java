@@ -46,7 +46,7 @@ import java.util.List;
 public class JSLibraryManagerStorageTest {
 
     private static final String LEGACY_OM_PATH = "PBMJSLibraries/omsdk.js";
-    private static final String VERSIONED_OM_PATH = "PBMJSLibraries/omsdk-1.6.14.js";
+    private static final String VERSIONED_OM_PATH = "PBMJSLibraries/omsdk-1.6.15.js";
     private static final String MRAID_PATH = JsScriptData.mraidData.getPath();
 
     private Context context;
@@ -74,7 +74,7 @@ public class JSLibraryManagerStorageTest {
     @Test
     public void sdkUpgrade_withCachedMraidAndNoNetwork_loadsScriptsAndRemovesCachedOMSDKScripts() throws IOException {
         storeDownloadedFile(LEGACY_OM_PATH, "var a={serviceVersion:'1.3.5-iab2135'};");
-        storeDownloadedFile(VERSIONED_OM_PATH, "var a={serviceVersion:'1.6.14-iab699'};");
+        storeDownloadedFile(VERSIONED_OM_PATH, "var a={serviceVersion:'1.6.15-iab715'};");
         storeDownloadedFile(MRAID_PATH, "mraid");
         JSLibraryManager manager = createManager(new BundledOpenMeasurementScript(context)::load);
 
