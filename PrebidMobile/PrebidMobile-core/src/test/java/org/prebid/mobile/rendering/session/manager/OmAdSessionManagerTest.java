@@ -159,6 +159,42 @@ public class OmAdSessionManagerTest {
         assertNull(invokeCreateResources(new AdVerifications((ArrayList<Verification>) null)));
     }
 
+    @Test
+    public void createVerificationScriptResources_skipsUnsupportedApiFrameworkAndAllowsOmidOrEmpty() throws Exception {
+        Verification unsupported = verification("vpaid.com", "https://vpaid.example.com/script.js", "p=1");
+        when(unsupported.getApiFramework()).thenReturn("VPAID");
+
+        Verification omidMixedCase = verification("omid.com", SCRIPT_URL, "p=2");
+        when(omidMixedCase.getApiFramework()).thenReturn(" OmId ");
+
+        Verification emptyFramework = verification("empty.com", OTHER_SCRIPT_URL, "p=3");
+        when(emptyFramework.getApiFramework()).thenReturn("");
+
+        Verification nullFramework = verification("null.com", "https://null.example.com/omid.js", "p=4");
+        when(nullFramework.getApiFramework()).thenReturn(null);
+
+        List<VerificationScriptResource> resources = createResources(
+            unsupported, omidMixedCase, emptyFramework, nullFramework
+        );
+
+        assertEquals(3, resources.size());
+        assertEquals(SCRIPT_URL, resources.get(0).getResourceUrl().toString());
+        assertEquals(OTHER_SCRIPT_URL, resources.get(1).getResourceUrl().toString());
+        assertEquals("https://null.example.com/omid.js", resources.get(2).getResourceUrl().toString());
+        assertEquals(1, countLogs(LogUtil.WARN, "unsupported apiFramework: VPAID"));
+    }
+
+    @Test
+    public void createVerificationScriptResources_onlyUnsupportedApiFramework_returnsEmptyList() throws Exception {
+        Verification unsupported = verification("vpaid.com", SCRIPT_URL, "p=1");
+        when(unsupported.getApiFramework()).thenReturn("vpaid");
+
+        List<VerificationScriptResource> resources = createResources(unsupported);
+
+        assertTrue(resources.isEmpty());
+        assertEquals(1, countLogs(LogUtil.WARN, "unsupported apiFramework: vpaid"));
+    }
+
     // endregion
 
     // region no verification scripts

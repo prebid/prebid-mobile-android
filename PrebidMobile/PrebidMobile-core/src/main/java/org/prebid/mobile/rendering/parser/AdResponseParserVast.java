@@ -48,10 +48,10 @@ import org.xmlpull.v1.XmlPullParserException;
 import java.io.IOException;
 import java.io.StringReader;
 import java.util.ArrayList;
-import java.util.HashSet;
+import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
-import java.util.Set;
+import java.util.Map;
 
 public class AdResponseParserVast extends AdResponseParserBase {
 
@@ -635,7 +635,7 @@ public class AdResponseParserVast extends AdResponseParserBase {
      */
     public AdVerifications getAdVerification(AdResponseParserVast parserVast, int index) {
         ArrayList<Verification> merged = new ArrayList<>();
-        Set<String> seen = new HashSet<>();
+        Map<String, Integer> indexByKey = new HashMap<>();
 
         for (AdResponseParserVast parser = parserVast; parser != null; parser = parser.wrappedVASTXml) {
             AdVerifications adVerifications = getOwnAdVerifications(parser, getAdIndex(parser, index));
@@ -644,8 +644,16 @@ public class AdResponseParserVast extends AdResponseParserBase {
             }
             for (Verification verification : adVerifications.getVerifications()) {
                 // The same script is often repeated along the chain; running it twice would double count.
-                if (seen.add(getVerificationKey(verification))) {
+                // Prefer an OMID-supported entry over an unsupported duplicate.
+                String key = getVerificationKey(verification);
+                Integer existingIndex = indexByKey.get(key);
+                if (existingIndex == null) {
+                    indexByKey.put(key, merged.size());
                     merged.add(verification);
+                }
+                else if (!Verification.supportsOmid(merged.get(existingIndex).getApiFramework())
+                         && Verification.supportsOmid(verification.getApiFramework())) {
+                    merged.set(existingIndex, verification);
                 }
             }
         }

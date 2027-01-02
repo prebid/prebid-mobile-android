@@ -1200,6 +1200,61 @@ public class AdResponseParserVastTest {
     }
 
     @Test
+    public void testVerificationPrefersOmidAndSkipsEmptyJavaScriptResource() throws Exception {
+        String xml = "<AdVerifications>"
+                     + "<Verification vendor=\"v1\">"
+                     + "<JavaScriptResource apiFramework=\"vpaid\"><![CDATA[https://example.com/vpaid.js]]></JavaScriptResource>"
+                     + "<JavaScriptResource apiFramework=\" omid \"><![CDATA[   ]]></JavaScriptResource>"
+                     + "<JavaScriptResource apiFramework=\" OMID \"><![CDATA[https://example.com/omid-first.js]]></JavaScriptResource>"
+                     + "<JavaScriptResource apiFramework=\"omid\"><![CDATA[https://example.com/omid-second.js]]></JavaScriptResource>"
+                     + "<JavaScriptResource apiFramework=\"other\"><![CDATA[https://example.com/other.js]]></JavaScriptResource>"
+                     + "</Verification>"
+                     + "<Verification vendor=\"v2\">"
+                     + "<JavaScriptResource apiFramework=\"vpaid\"><![CDATA[https://example.com/vpaid2.js]]></JavaScriptResource>"
+                     + "<JavaScriptResource><![CDATA[https://example.com/no-framework.js]]></JavaScriptResource>"
+                     + "</Verification>"
+                     + "<Verification vendor=\"v3\">"
+                     + "<JavaScriptResource apiFramework=\"vpaid\"><![CDATA[https://example.com/vpaid-only.js]]></JavaScriptResource>"
+                     + "</Verification>"
+                     + "</AdVerifications>";
+
+        AdResponseParserVastHelper parser = inlineParser(xml);
+        ArrayList<Verification> verifications = parser.getAdVerification(parser, 0).getVerifications();
+
+        assertEquals(3, verifications.size());
+        assertEquals("https://example.com/omid-first.js", verifications.get(0).getJsResource());
+        assertEquals("OMID", verifications.get(0).getApiFramework());
+        assertEquals("https://example.com/no-framework.js", verifications.get(1).getJsResource());
+        assertNull(verifications.get(1).getApiFramework());
+        assertEquals("https://example.com/vpaid-only.js", verifications.get(2).getJsResource());
+        assertEquals("vpaid", verifications.get(2).getApiFramework());
+    }
+
+    @Test
+    public void testGetAdVerificationPrefersOmidSupportedDuplicate() throws Exception {
+        String url = "https://vendor.example.com/verify.js";
+        String unsupportedXml = "<AdVerifications><Verification vendor=\"vendor\">"
+                                + "<JavaScriptResource apiFramework=\"vpaid\"><![CDATA[" + url + "]]></JavaScriptResource>"
+                                + "<VerificationParameters><![CDATA[p=1]]></VerificationParameters>"
+                                + "</Verification></AdVerifications>";
+        String omidXml = verificationXml("vendor", url);
+
+        AdResponseParserVastHelper rootUnsupported = wrapperParser(unsupportedXml);
+        rootUnsupported.setWrapper(inlineParser(omidXml));
+        ArrayList<Verification> fromWrapperFirst = rootUnsupported.getAdVerification(rootUnsupported, 0).getVerifications();
+
+        assertEquals(1, fromWrapperFirst.size());
+        assertEquals("omid", fromWrapperFirst.get(0).getApiFramework());
+
+        AdResponseParserVastHelper rootOmid = wrapperParser(omidXml);
+        rootOmid.setWrapper(inlineParser(unsupportedXml));
+        ArrayList<Verification> fromOmidFirst = rootOmid.getAdVerification(rootOmid, 0).getVerifications();
+
+        assertEquals(1, fromOmidFirst.size());
+        assertEquals("omid", fromOmidFirst.get(0).getApiFramework());
+    }
+
+    @Test
     public void testGetAdVerificationEmptyWrapperNodeIsIgnored() throws Exception {
         AdResponseParserVastHelper root = wrapperParser("<AdVerifications></AdVerifications>");
         root.setWrapper(inlineParser(""));

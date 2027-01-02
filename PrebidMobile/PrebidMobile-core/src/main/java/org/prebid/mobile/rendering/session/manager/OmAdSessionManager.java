@@ -548,6 +548,12 @@ public class OmAdSessionManager {
         List<Verification> verificationList = adVerifications.getVerifications();
 
         for (Verification verification : verificationList) {
+            if (!Verification.supportsOmid(verification.getApiFramework())) {
+                LogUtil.warning(TAG, "Skipping OM verification script with unsupported apiFramework: "
+                                     + verification.getApiFramework()
+                                     + ". vendorKey: " + verification.getVendor());
+                continue;
+            }
             // One unusable entry must not disable measurement for the other vendors of the ad.
             try {
                 final URL url = new URL(verification.getJsResource());

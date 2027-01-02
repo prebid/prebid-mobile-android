@@ -40,8 +40,25 @@ public class Verification extends VASTParserBase {
             String name = p.getName();
             if (name != null && name.equals(VAST_JS_RESOURCE)) {
                 p.require(XmlPullParser.START_TAG, null, VAST_JS_RESOURCE);
-                this.apiFramework = p.getAttributeValue(null, "apiFramework");
-                this.jsResource = readText(p);
+                String candidateFramework = p.getAttributeValue(null, "apiFramework");
+                if (candidateFramework != null) {
+                    candidateFramework = candidateFramework.trim();
+                }
+                String candidateResource = readText(p);
+                if (!candidateResource.isEmpty()) {
+                    boolean candidateIsOmid = isOmidApiFramework(candidateFramework);
+                    boolean currentIsOmid = isOmidApiFramework(this.apiFramework);
+                    boolean candidateHasNoFramework = candidateFramework == null || candidateFramework.isEmpty();
+                    boolean currentHasFramework = this.apiFramework != null && !this.apiFramework.isEmpty();
+
+                    // Prefer first omid resource, then first without apiFramework, then first parsed.
+                    if (this.jsResource == null
+                        || (!currentIsOmid && candidateIsOmid)
+                        || (!currentIsOmid && currentHasFramework && candidateHasNoFramework)) {
+                        this.apiFramework = candidateFramework;
+                        this.jsResource = candidateResource;
+                    }
+                }
                 p.require(XmlPullParser.END_TAG, null, VAST_JS_RESOURCE);
             }
             else if (name != null && name.equals(VAST_VERIFICATION_PARAMETERS)) {
@@ -69,5 +86,16 @@ public class Verification extends VASTParserBase {
 
     public String getApiFramework() {
         return apiFramework;
+    }
+
+    public static boolean supportsOmid(String apiFramework) {
+        if (apiFramework == null || apiFramework.trim().isEmpty()) {
+            return true;
+        }
+        return isOmidApiFramework(apiFramework.trim());
+    }
+
+    private static boolean isOmidApiFramework(String apiFramework) {
+        return "omid".equalsIgnoreCase(apiFramework);
     }
 }
